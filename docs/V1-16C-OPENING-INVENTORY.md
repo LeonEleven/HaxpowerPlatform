@@ -13,7 +13,7 @@ App 0.19.0 在 `haxpower_v1.opening_inventory.service` 提供内部后端服务�
 | `t_platform_wh_area` | `id, company_id, warehouse_name, area_name, area_code, area_type_id, enable_flag, default_flag, version, create_date, modify_date, warehouse_id` |
 | `t_platform_wh_product` | `id, company_id, warehouse_id, warehouse_name, material_id, wh_area_id, product_no, product_name, factory_brand, quantity, unit, comments, version, create_date, modify_date` |
 
-每个任务绑定一个目标 Company。旧表任务声明源数据集和源公司。仓库和库位映射使用旧系统、数据集、公司、实体及来源 ID。审核绑定使用源表唯一行，并验证同公司有效物理仓库、原生父子仓关系、有效叶仓及库位归属。纠正映射时传当前绑定摘要作为 `expected`，旧证据保留。V1-04 正式仓库服务负责受权的仓库主数据准备，迁移操作权与位置维护权独立。旧库位类型仅作为分类证据。缺失的位置按源行明确核实，原 `default_flag` 保留为证据。
+每个任务绑定一个目标 Company。旧表任务声明源数据集和源公司，含其他已识别公司记录的工作簿在入库前拒绝。仓库和库位映射使用旧系统、数据集、公司、实体及来源 ID。审核绑定使用源表唯一行，并验证同公司有效物理仓库、原生父子仓关系、有效叶仓及库位归属。纠正映射时传当前绑定摘要作为 `expected`，旧证据保留。V1-04 正式仓库服务负责受权的仓库主数据准备，迁移操作权与位置维护权独立。旧库位类型仅作为分类证据。缺失的位置按源行明确核实，原 `default_flag` 保留为证据。
 
 `material_id` 使用相同 V1-16B 旧系统数据集及公司命名空间的 `SKUs` 持久映射。旧编码只供核对。核验 SKU、品牌和规格可用性、规格库存单位、原生 Item、目标 UOM 及精度。缺档记录进入专门处置，经正式目录或 V1-16B 维护后可重新预览。
 

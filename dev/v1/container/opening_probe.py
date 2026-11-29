@@ -83,6 +83,13 @@ def _catalog_subset(dataset, records):
         origin[catalog_formats.LEGACY_SPEC] = [row for row in origin[catalog_formats.LEGACY_SPEC] if row["id"] in specs]
         origin[catalog_formats.LEGACY_ATTR] = [row for row in origin[catalog_formats.LEGACY_ATTR]
                                                if row["material_spec_id"] in specs]
+        selectable = {row["display_name"] for row in catalog_formats.CONFIG["attributes"]
+                      if row["data_type"].endswith("_SELECT")}
+        for attribute in origin[catalog_formats.LEGACY_ATTR]:
+            if attribute["prop_name"] in selectable:
+                attribute["prop_value"] += " " + dataset
+        for sku in origin[catalog_formats.LEGACY_SKU]:
+            sku["factory_brand"] += " " + dataset
     approved = _approved(catalog_formats.LEGACY, dataset, book(origin, catalog_formats.LEGACY))
     _drain(approved)
 
@@ -201,6 +208,10 @@ def run(site, *, dataset=None, scale=False):
         frappe.db.rollback()
         before = snapshot()
         state = service.create(_id(), company, list(locations.values()), "BLIND", dataset=dataset, source_company="DEMO")
+        if not scale:
+            denied(f.Error, lambda: _step(service.ingest_legacy, state, [("foreign.xlsx", _source_book(tables))]),
+                   "OPENING_CROSS_COMPANY_SOURCE")
+            tables[f.STOCK] = [row for row in tables[f.STOCK] if row["company_id"] == "DEMO"]
         state = _step(service.ingest_legacy, state, [("four-tables.xlsx", _source_book(tables))])
         task = state["task"]
         raw = service.inspect_sources(task)["files"][0]["id"]

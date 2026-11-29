@@ -134,7 +134,9 @@ def create(request_id, company, locations, mode, *, dataset=None, source_company
             header = store.record(store.TASK, task, lock=True)
             current = _version(task, header.current_version)
             _access(current, PREPARE, raw=True, locked=True)
-            return _replay(task, *request, PREPARE, raw=True)
+            replay = _replay(task, *request, PREPARE, raw=True)
+            f.require(replay, FILE_DAMAGE)
+            return replay
         if not native._company(company, locked=True):
             policy.deny()
         resolved = policy.lock_execution_locations(company, locations)
@@ -159,6 +161,8 @@ def ingest_legacy(task, version, request_id, uploads, *, adapter=f.LEGACY):
         f.require(data["source_company"], "OPENING_SOURCE_NAMESPACE")
         files = [(uuid4().hex, name, content) for name, content in supplied]
         parsed = f.legacy(files)
+        f.require(all(f.source_id(row, "company_id") in (None, data["source_company"])
+                      for rows in parsed.values() for row in rows.values()), "OPENING_CROSS_COMPANY_SOURCE")
         _bind_company(data)
         data["files"] = [item for item in data["files"] if item["purpose"] == "count"] + [store.save_file(pending, task, key, name, "legacy",
                                        lambda stream: stream.write(content)) for key, name, content in files]
