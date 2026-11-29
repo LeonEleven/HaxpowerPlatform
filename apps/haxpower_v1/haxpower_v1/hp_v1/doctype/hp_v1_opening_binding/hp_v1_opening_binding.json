@@ -1,0 +1,24 @@
+{
+  "doctype": "DocType",
+  "name": "HP V1 Opening Binding",
+  "module": "HP V1",
+  "engine": "InnoDB",
+  "field_order": [
+    "checksum",
+    "evidence"
+  ],
+  "fields": [
+    {
+      "fieldname": "checksum",
+      "fieldtype": "Data",
+      "label": "Checksum"
+    },
+    {
+      "fieldname": "evidence",
+      "fieldtype": "Long Text",
+      "label": "Evidence"
+    }
+  ],
+  "permissions": [],
+  "allow_rename": 0
+}

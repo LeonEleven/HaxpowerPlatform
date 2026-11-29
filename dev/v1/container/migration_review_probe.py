@@ -359,13 +359,14 @@ def _run(site, action):
         before = snapshot()
         frappe.set_user(actor)
         try:
-            action(site, actor, settings, tag)
+            result = action(site, actor, settings, tag)
         finally:
             frappe.set_user("Administrator")
         frappe.db.rollback()
         after = snapshot()
         for key in ("batch", "posted", "operations", "inventory", "approval", "corrections", "warehouse"):
             require(before[key] == after[key], f"migration supplementary test changed stock facts: {key}")
+        return result
 
 
 def _review(site, actor, settings, tag):
@@ -445,7 +446,11 @@ def _scale(site, actor, settings, tag):
         }) == 550, "technical attributes or lossless legacy rows missing")
         print(f"V1-16B scale generated in {generated:.2f}s, technical={values}, spec_history={history}; "
               f"(phase, initial blocks, groups, mappings, technical rows, preview/review seconds, execute seconds): {metrics}")
+        return dataset
 
 
 def scale(site):
-    _run(site, _scale)
+    from opening_probe import run as opening
+
+    dataset = _run(site, _scale)
+    opening(site, dataset=dataset, scale=True)

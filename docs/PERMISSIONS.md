@@ -142,3 +142,7 @@ PRODUCT_READ 提供完整业务技术档案和独立目录查询。INVENTORY_REA
 ## V1-16B 迁移能力
 
 Migration Operate、Migration Review 和 Migration Execute 独立授予，均须同时具备 Product Read。实际创建与更新按组复查 Product Maintain 或 Parameter Maintain。私有下载复查当前 Migration Operate 与 Product Read。报告生成和下载同时需要 Export。 [主数据迁移契约](V1-16B-MASTER-DATA-MIGRATION.md)
+
+## V1-16C 期初库存准备
+
+期初准备、盘点、明盘、审核和冻结各有独立能力。任务访问要求覆盖所列全部仓库。旧表原件和历史处置还要求 Company 级 ALL。Excel 和产品技术字段分别重验。 [期初库存契约](V1-16C-OPENING-INVENTORY.md)

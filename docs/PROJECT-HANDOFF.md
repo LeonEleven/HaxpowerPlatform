@@ -2,6 +2,10 @@
 
 ## 当前状态
 
+**2026-11-29（Asia/Shanghai）V1-16C 实施基线。** PR #32 于 2026-11-28 23:52:19 手动合并，`origin/main` 为 `342dc09fcaaddad8116ba2a8cd106ed2210a469f`，App 0.18.0。最终复审提交 `4223604edfb7c7325b2e95abd2fb6e36cb9907f2` 修复六项问题，包括人工字段变更保护、跨任务目标竞争、执行期源证据重验、历史状态审核、旧式编码兼容及完整来源缺失范围。最终 CI 46153192714 通过。规模演练含首次 260 规格／548 SKU，重放身份一致，第二版 261 规格／550 SKU。三轮审核后阻断均为零，既有库存和业务历史一致。 [已合并 PR #32](https://github.com/LeonEleven/HaxpowerPlatform/pull/32) · [V1-16B 最终 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46153192714)
+
+**2026-11-29（Asia/Shanghai）V1-16C 工程交付。** App 0.19.0 提供期初旧库存适配、来源映射、明盘与盲盘、差异及不可变冻结。工程数据仅使用合成记录。下一阶段 V1-17 须独立授权并确认 B12。正式员工库存数量 HTTP 写入保持关闭。 [期初库存契约](V1-16C-OPENING-INVENTORY.md)
+
 **2026-11-28（Asia/Shanghai）V1-16B PR #32 架构复审补充。** 基线为 `dad47fa405a35428f2d12b33a000f89ea647a86d`，App 保持 0.18.0。隔离站复现字段基线吸收、跨任务 SKU 冲突、源文件完整性和空状态问题。补充字段级审核锚点、执行期目标键和证据复查、旧代码结构、显式状态及完整范围缺失报告。业务规模合成导入和完整工程证据见同一 Draft PR。 [Draft PR #32](https://github.com/LeonEleven/HaxpowerPlatform/pull/32) · [审查基线 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46135401454) · [迁移契约](V1-16B-MASTER-DATA-MIGRATION.md)
 
 **2026-11-28（Asia/Shanghai）V1-16B 实施基线。** V1-16A PR #31 于 17:23:42 由项目负责人合并，`origin/main` 为 `f3b43cf522b86fe22dfd4b0012c39005396d36ff`。最终复审提交为 `c059b31dbae5e41df5e10324760e1ba13e89d93b`，App 0.17.0。P1-01 修复 SKU LEGACY 原文被默认清理的问题，采用可逆存储并兼容既有记录。P2-01 修正产品模型章节编号及引用。最终工程 CI 46107165107 已通过。V1-16B App 0.18.0 的工作簿、主数据审核与受控导入见迁移契约，工程证据见任务 Draft PR。V1-16C 后续须另行授权。 [PR #31](https://github.com/LeonEleven/HaxpowerPlatform/pull/31) · [V1-16A 最终 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46107165107) · [V1-16B Draft PR #32](https://github.com/LeonEleven/HaxpowerPlatform/pull/32) · [V1-16B 契约](V1-16B-MASTER-DATA-MIGRATION.md)

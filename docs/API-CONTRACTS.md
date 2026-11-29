@@ -267,3 +267,7 @@ Excel 列与相应查询的授权字段一致。状态及下载依文件生成�
 App 0.18.0 提供授权同步后端服务。上传、预览、复核、批准、分组执行和受控文件读取见专门契约。 [主数据迁移契约](V1-16B-MASTER-DATA-MIGRATION.md)
 
 V1-16B PR #32 架构复审补充了逐字段差异决定、`complete_snapshot` 来源范围、显式历史状态和审批证据重验。待执行的新组遇到文件或源行完整性异常时失效，已提交的历史回执仍可查。 [迁移契约](V1-16B-MASTER-DATA-MIGRATION.md)
+
+## V1-16C 期初库存准备
+
+0.19.0 提供 `opening_inventory.service` 后端工作流及 `verify_frozen(task, version)`。验证成功返回摘要和可引用清单，其余状态显式区分历史替代、证据损坏和依赖变化。期初数量写入仍由 V1-17 专项实施。 [期初库存契约](V1-16C-OPENING-INVENTORY.md)
