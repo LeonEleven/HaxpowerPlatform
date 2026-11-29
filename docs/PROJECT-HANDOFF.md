@@ -72,4 +72,4 @@ ChatGPT 与项目负责人澄清业务、分析架构、编写开发任务书。
 
 ## V1-17A 实施交接
 
-2026-11-29（Asia/Shanghai）核对 PR #35 已合入 `4f3aaee62c66312f6e19324c1b8dc5efef60d91f`，审查 CI 46261260421 通过。V1-17A 目标 App 0.20.0，交付后由 ChatGPT 架构审查。V1-17B 在获得独立授权后接入事务内验证和受控原生入账。 [专项签核契约](V1-17A-OPENING-SIGNOFF.md)
+2026-11-29（Asia/Shanghai）核对 PR #35 已合入 `4f3aaee62c66312f6e19324c1b8dc5efef60d91f`，审查 CI 46261260421 通过。V1-17A App 0.20.0 已提交 Draft PR，待工程 CI 和 ChatGPT 架构审查。隔离环境已完成 50 项 App 回归、正常及例外签核、多冻结覆盖和原生在途交接，专项流程前后数量事实一致。V1-17B 在获得独立授权后接入事务内验证和受控原生入账。 [Draft PR #36](https://github.com/LeonEleven/HaxpowerPlatform/pull/36) · [专项签核契约](V1-17A-OPENING-SIGNOFF.md)

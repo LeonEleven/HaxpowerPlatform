@@ -13,7 +13,8 @@ from ..catalog.dto import ACTIVE
 from ..inventory.operations import persistence as stock
 from ..inventory.operations.dto import StockError
 from ..inventory.read.facts import Facts
-from ..migration import formats as master, plan as migration_plan, store as migration_store
+from ..migration import formats as master, plan as migration_plan
+from ..migration import service as migration_service, store as migration_store
 from ..warehouse.persistence import LOCATION, PHYSICAL, WAREHOUSE
 from . import formats as f, review, service, store
 from .configuration import BUSINESS_TZ
@@ -116,12 +117,23 @@ def actor_evidence(data, contacts, t0, held_since, now):
         f.require(origin["company"] == data["company"] and origin["source"] == [data["dataset"], data["source_company"]],
                   "OPENING_PREPARATION_CHAIN")
         person(origin["actor"], origin_id, origin["at"])
+        migration_versions = {}
         for identity in sorted(materials - {None, ""}):
             entry = dict(namespace=namespace, kind="SKUs", source_id=identity)
             try:
                 mapped, mapping = migration_plan._map(master.LEGACY, entry)
                 if mapped:
                     key = migration_plan.mapping_key(master.LEGACY, entry)
+                    version = frappe.db.get_value(migration_store.IDENTITY, key, "latest_version")
+                    f.require(version, "OPENING_PREPARATION_CHAIN")
+                    if version in migration_versions:
+                        f.require(migration_versions[version] == mapping["plan_digest"], "OPENING_PREPARATION_CHAIN")
+                    else:
+                        migration_versions[version] = mapping["plan_digest"]
+                        for author, reference, created in _migration_history(
+                            version, data["dataset"], mapping["plan_digest"],
+                        ):
+                            person(author, reference, created)
                     fingerprint = master.digest([key, mapped, mapping])
                     person(mapping["reviewer"], fingerprint, mapping["reviewed_at"])
                     person(mapping["executor"], fingerprint)
@@ -129,6 +141,27 @@ def actor_evidence(data, contacts, t0, held_since, now):
                 raise f.Error("OPENING_PREPARATION_CHAIN") from None
     return people, identities
 
+
+
+def _migration_history(version, dataset, checksum):
+    """Verify the immutable preview chain which supplied a legacy SKU mapping."""
+    row = frappe.db.get_value(migration_store.VERSION, version, ("name", "task_id"), as_dict=True)
+    f.require(row and row.name == version, "OPENING_PREPARATION_CHAIN")
+    task = migration_store.record(migration_store.TASK, row.task_id)
+    f.require(task.dataset == dataset and task.source_version == master.LEGACY, "OPENING_PREPARATION_CHAIN")
+    seen = set()
+    while version:
+        f.require(version not in seen, "OPENING_PREPARATION_CHAIN")
+        seen.add(version)
+        try:
+            entry, content = migration_service._version(task, version)
+        except (f.Error, frappe.PermissionError, frappe.DoesNotExistError):
+            raise f.Error("OPENING_PREPARATION_CHAIN") from None
+        if checksum:
+            f.require(entry.plan_digest == checksum, "OPENING_PREPARATION_CHAIN")
+        yield entry.owner, entry.name, str(entry.creation)
+        version = content["parent"]
+        checksum = None
 
 def physical_locations(company):
     warehouses = frappe.db.get_values(

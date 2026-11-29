@@ -251,6 +251,15 @@ def run(site, company, actors, verified, *, scale=False):
         expires=(t0 + timedelta(days=1)).isoformat(), reason=NOTE,
     ), "OPENING_EXCEPTION_SELF_GRANT")
     _as(actors, "authority")
+    if not scale:
+        denied(f.Error, lambda: signoff.grant_exception(
+            company, _id(), plan["id"], plan["digest"], actors["counter"],
+            expires=(_now() - timedelta(seconds=1)).isoformat(), reason=NOTE,
+        ), "OPENING_EXCEPTION_EXPIRED")
+        denied(frappe.PermissionError, lambda: signoff.grant_exception(
+            company, _id(), plan["id"], plan["digest"], actors["executor"],
+            expires=(t0 + timedelta(days=1)).isoformat(), reason=NOTE,
+        ), "access is denied")
     grant = signoff.grant_exception(company, _id(), plan["id"], plan["digest"], actors["counter"],
                                     expires=(t0 + timedelta(days=1)).isoformat(), reason=NOTE)
     if not scale:
@@ -262,6 +271,20 @@ def run(site, company, actors, verified, *, scale=False):
     else:
         receipt = _compete(site, company, plan, actors["counter"], grant["id"], same_key=False)
     require(receipt["method"] == "EXCEPTION", "single-use self-signoff missing")
+    if not scale:
+        _as(actors, "signer")
+        with patch.object(signoff, "_now", return_value=t0 + timedelta(days=2)):
+            require(signoff.readiness(company, approved["id"])["dimensions"]["signoff"]["code"] ==
+                    "OPENING_EXCEPTION_EXPIRED", "consumed exception bypassed expiry at execution validation")
+        frappe.set_user("Administrator")
+        frappe.db.set_value("User", actors["counter"], "enabled", 0)
+        frappe.db.commit()
+        _as(actors, "signer")
+        require(signoff.readiness(company, approved["id"])["dimensions"]["signoff"]["code"] ==
+                "OPENING_SIGNER_PERMISSION_CHANGED", "disabled signer retained effective signoff")
+        frappe.set_user("Administrator")
+        frappe.db.set_value("User", actors["counter"], "enabled", 1)
+        frappe.db.commit()
     _as(actors, "authority")
     signoff.revoke_exception(company, _id(), grant["id"], NOTE)
     _as(actors, "signer")
@@ -381,6 +404,15 @@ def multi(site):
                 doctype=signoff.CONTROL, subject="Synthetic forgery", scope_kind="COMPANY",
             ).insert(ignore_permissions=True), "access is denied")
         require(_stock_snapshot() == before, "multi-task signoff altered existing quantity and operation facts")
+        from haxpower_v1.warehouse import service as warehouse
+        frappe.set_user("Administrator")
+        parent = frappe.db.get_value("HP V1 Warehouse", {"company": company, "kind": "Physical"}, "name")
+        warehouse.create_location(parent, code="AFTER", display_name="Synthetic after signoff")
+        frappe.db.commit()
+        _as(actors, "signer")
+        changed = signoff.readiness(company, approved)["dimensions"]
+        require(changed["coverage"]["code"] == "OPENING_COMPANY_LOCATION_COVERAGE"
+                and not changed["signoff"]["effective"], "new physical leaf left signoff effective")
         _as(actors, "authority")
         current = ordinary.get_settings()
         ordinary.configure(setting.inventory_approval_enabled, current.revision, NOTE)
