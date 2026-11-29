@@ -142,10 +142,14 @@ def main(action, site):
                 ignore_permissions=True
             )
             frappe.db.commit()
-        elif action in {"opening", "opening-signoff", "opening-recovered"}:
+        elif action in {"opening", "opening-signoff", "opening-upgrade-baseline", "opening-recovered"}:
             from opening_probe import recovered, run as opening
 
-            recovered() if action == "opening-recovered" else opening(site, with_signoff=action == "opening-signoff")
+            if action == "opening-recovered":
+                recovered()
+            else:
+                opening(site, with_signoff=action == "opening-signoff",
+                        preparation_only=action == "opening-upgrade-baseline")
         elif action == "opening-signoff-multi":
             from opening_signoff_probe import multi
 

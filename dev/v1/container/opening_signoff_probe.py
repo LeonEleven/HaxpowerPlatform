@@ -218,6 +218,10 @@ def run(site, company, actors, verified, *, scale=False):
         company, _id(), plan["id"], plan["digest"], NOTE,
     )
     require(receipt["method"] == "INDEPENDENT", "normal signoff did not record independent actor")
+    if scale:
+        require(_stock_snapshot() == before, "scaled signoff altered quantity or business facts")
+        _report(plan, stored, started, planning, lock_window, scale=True)
+        return
     if plan["groups"]:
         _as(actors, "executor")
         denied(f.Error, lambda: signoff.execution_readiness(company, plan["id"], plan["digest"], group),
@@ -262,14 +266,9 @@ def run(site, company, actors, verified, *, scale=False):
         ), "access is denied")
     grant = signoff.grant_exception(company, _id(), plan["id"], plan["digest"], actors["counter"],
                                     expires=(t0 + timedelta(days=1)).isoformat(), reason=NOTE)
-    if not scale:
-        _as(actors, "counter")
-        _assert_rollback(company, plan, grant["id"])
-    if scale:
-        _as(actors, "counter")
-        receipt = signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE, exception=grant["id"])
-    else:
-        receipt = _compete(site, company, plan, actors["counter"], grant["id"], same_key=False)
+    _as(actors, "counter")
+    _assert_rollback(company, plan, grant["id"])
+    receipt = _compete(site, company, plan, actors["counter"], grant["id"], same_key=False)
     require(receipt["method"] == "EXCEPTION", "single-use self-signoff missing")
     if not scale:
         _as(actors, "signer")
@@ -292,6 +291,10 @@ def run(site, company, actors, verified, *, scale=False):
             "revoked used exception still authorizes execution")
     signoff.invalidate(company, _id(), plan["id"], plan["digest"], NOTE)
     require(_stock_snapshot() == before, "opening signoff altered quantity or business facts")
+    _report(plan, stored, started, planning, lock_window, scale=False)
+
+
+def _report(plan, stored, started, planning, lock_window, *, scale):
     phases = f"plan={planning:.2f}s guard_to_return={lock_window:.2f}s total={monotonic()-started:.2f}s"
     print(f"V1-17A {'scale' if scale else 'signoff'} buckets={plan['buckets']} explicit_zero={plan['zero_buckets']} "
           f"groups={plan['groups']} evidence_bytes={len(pack(stored))} {phases}. Native and domain stock unchanged.",

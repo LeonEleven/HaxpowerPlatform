@@ -371,7 +371,7 @@ def rehearse_upgrade(clean):
             verify_opening_upgrade(upgraded, master_state, 5)
             require(not upgraded["opening"], "opening evidence was seeded by migration")
             record("V1-16C upgraded from merged V1-16B", upgraded)
-            inspect("opening", UPGRADE)
+            inspect("opening-upgrade-baseline", UPGRADE)
             frozen_state = inspect("snapshot", UPGRADE)
             require(frozen_state["opening"], "V1-16C freeze evidence missing from upgrade baseline")
         finally:

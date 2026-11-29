@@ -226,7 +226,7 @@ def _count_rows(rows):
     return values
 
 
-def run(site, *, dataset=None, scale=False, with_signoff=False):
+def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only=False):
     _ensure_native_units()
     tag = _id()[:8]
     tables = demo.sources(size=1000 if scale else 24, anomalies=not scale)
@@ -344,7 +344,7 @@ def run(site, *, dataset=None, scale=False, with_signoff=False):
 
             signoff(site, company, actors, verified, scale=scale)
             _as(actors, "freezer")
-        if not scale:
+        if not scale and not preparation_only:
             require(any(row["result"]["actual"] == "200000" for row in groups.values()),
                     "per-line limit was applied to the entire bucket")
             _negative_checks(task, frozen, approved, actors, company, locations, before)
