@@ -76,12 +76,17 @@ class Targets:
 
     def location(self, identity):
         formats.require(identity in self.locations, "OPENING_LOCATION_OUTSIDE_SCOPE")
+        row, parent = self.physical_location(identity)
+        formats.require(row.warehouse == self.locations[identity], "OPENING_LOCATION_UNAVAILABLE")
+        return row, parent
+
+    def physical_location(self, identity):
         if identity not in self._locations:
             row = frappe.db.get_value(LOCATION, policy._record_id(identity),
                                       ("name", "warehouse", "native_warehouse", "status", "code", "display_name"),
                                       as_dict=True, for_update=self.locked)
-            formats.require(row and row.name == identity and row.status == ACTIVE
-                            and row.warehouse == self.locations[identity], "OPENING_LOCATION_UNAVAILABLE")
+            formats.require(row and row.name == identity and row.status == ACTIVE,
+                            "OPENING_LOCATION_UNAVAILABLE")
             parent = self.warehouse(row.warehouse)
             formats.require(native.mapping_status(row, parent, locked=self.locked) == "Verified",
                             "OPENING_LOCATION_UNAVAILABLE")

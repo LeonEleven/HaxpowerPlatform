@@ -18,7 +18,7 @@ from ..inventory.operations.transaction import connection
 from ..migration.formats import SOURCE_KEY, digest
 from ..migration.xlsx import MAX_FILES, MAX_FILE
 from ..warehouse.persistence import LOCATION
-from . import formats as f, review, store
+from . import coverage, formats as f, review, store
 from .targets import COUNT, FREEZE, OP, PREPARE, REVIEW, Targets, authorize, authorize_all, authorize_scope, warehouse
 
 RAW_OPERATIONS = {PREPARE, REVIEW, FREEZE}
@@ -144,7 +144,7 @@ def create(request_id, company, locations, mode, *, dataset=None, source_company
                     locations={key: row.warehouse for key, row in resolved.items()}, prepared=_actor(),
                     scope_kind="EXPLICIT_LOCATIONS",
                     sources={}, files=[], counts={}, dispositions={}, expected={}, coverage={},
-                    uploads={}, review=None, frozen=None, field_confirmation=None)
+                    uploads={}, source_coverage={}, review=None, frozen=None, field_confirmation=None)
         store.seal(store.TASK, task, dict(id=task, company=company, mode=mode, source_company=source_company,
                                          locations=data["locations"]))
         return _append(data, task, request, "DRAFT", parent=None)
@@ -166,7 +166,7 @@ def ingest_legacy(task, version, request_id, uploads, *, adapter=f.LEGACY):
         _bind_company(data)
         data["files"] = [item for item in data["files"] if item["purpose"] == "count"] + [store.save_file(pending, task, key, name, "legacy",
                                        lambda stream: stream.write(content)) for key, name, content in files]
-        data.update(sources=parsed, dispositions={}, field_confirmation=None)
+        data.update(sources=parsed, dispositions={}, source_coverage={}, field_confirmation=None)
         return _append(data, task, request, "PARSED", parent=version)
 
 
@@ -272,6 +272,8 @@ def review_sources(task, version, request_id, dispositions, *, batch_field_reaso
         targets = Targets(data["company"], data["locations"], locked=True)
         preview = review.candidates(data, targets, _bindings(data))
         data["dispositions"].update(review.normalize_dispositions(dispositions, preview, _actor()))
+        data["source_coverage"] = {key: outcome for key, outcome in data.get("source_coverage", {}).items()
+                                   if key not in dispositions}
         return _append(data, task, request, "PARSED", parent=version)
 
 
@@ -304,34 +306,45 @@ def upload_count(task, version, request_id, name, content):
         if replay:
             return replay
         file_id = uuid4().hex
-        rows = f.count((file_id, name, content), task, data["mode"])
+        base, rows = f.read_count((file_id, name, content), task, data["mode"])
+        if any(entry["purpose"] == "count" and entry["sha256"] == checksums[0][1] for entry in data["files"]):
+            return _append(data, task, request, "COUNTING", parent=version)
+        f.require(base == version, "OPENING_TEMPLATE_STALE")
         f.require(rows and len(data["uploads"]) < 100, "OPENING_COUNT_UPLOAD_LIMIT")
         targets = Targets(data["company"], data["locations"], locked=True)
         seen = set()
         for source, row in rows.items():
             supplied_key = f.text(row, "row_key")
-            f.require(supplied_key or row["cells"]["row_key"]["kind"] == "blank", "OPENING_COUNT_ROW_KEY")
+            discovery = f.text(row, "discovery_key")
+            f.require(all(row["cells"][field]["kind"] in {"text", "blank"}
+                          for field in ("row_key", "discovery_key")), "OPENING_COUNT_ROW_KEY")
             if supplied_key:
                 existing = data["counts"].get(supplied_key)
-                f.require(existing, "OPENING_COUNT_ROW_KEY")
+                f.require(existing and not discovery, "OPENING_COUNT_ROW_KEY")
                 key = supplied_key
             else:
-                # The same file/row re-upload updates its own discovery, even under a new request.
-                key = digest([task, checksums[0][1], row["number"]])[:32]
-                existing = data["counts"].get(key)
+                f.require(discovery and len(discovery) == 32 and all(c in "0123456789abcdef" for c in discovery),
+                          "OPENING_DISCOVERY_KEY_REQUIRED")
+                key = digest([task, "discovery", discovery])[:32]
+                f.require(key not in data["counts"], "OPENING_DISCOVERY_ALREADY_RECORDED")
+                existing = None
             f.require(key not in seen, "OPENING_COUNT_DUPLICATE_ROW")
             seen.add(key)
             line = review.count_input(row, targets)
             expected = None
             if existing:
                 expected = existing["expected_bucket"] or existing["bucket"]["key"]
-            data["counts"][key] = dict(line, expected_bucket=expected, upload=source, uploaded=_actor())
+            data["counts"][key] = dict(line, expected_bucket=expected, upload=source, uploaded=_actor(),
+                                       discovery_key=discovery or (existing and existing.get("discovery_key")))
         f.require(len(data["counts"]) <= f.MAX_ROWS, "OPENING_ROW_LIMIT")
         f.require(sum(len(json.dumps(item, ensure_ascii=True)) for item in data["uploads"].values())
                   + len(json.dumps(rows, ensure_ascii=True)) <= f.MAX_EVIDENCE_CHARS * 2,
                   "OPENING_COUNT_UPLOAD_LIMIT")
         data["uploads"][file_id] = rows
-        data["files"].append(store.save_file(pending, task, file_id, name, "count", lambda stream: stream.write(content)))
+        data["files"].append(store.save_file(
+            pending, task, file_id, name, "count", lambda stream: stream.write(content),
+            version=version, product_fields=f.count_product_fields(rows), workbook_version=f.COUNT,
+        ))
         return _append(data, task, request, "COUNTING", parent=version)
 
 
@@ -346,6 +359,15 @@ def submit(task, version, request_id, coverage):
         return _append(data, task, request, "PENDING_REVIEW", parent=version)
 
 
+def review_exclusions(task, version, request_id, outcomes):
+    with _change(task, version, request_id, "exclusions", outcomes, REVIEW,
+                 {"PENDING_REVIEW"}, raw=True) as (data, request, _, replay):
+        if replay:
+            return replay
+        data.setdefault("source_coverage", {}).update(coverage.record(data, outcomes, _actor()))
+        return _append(data, task, request, "PENDING_REVIEW", parent=version)
+
+
 def _verify_files(data):
     legacy = []
     count_ids = set()
@@ -357,8 +379,12 @@ def _verify_files(data):
                 legacy.append(supplied)
             elif item["purpose"] == "count":
                 count_ids.add(item["id"])
-                f.require(data["uploads"].get(item["id"]) == f.count(supplied, data["task"], data["mode"]),
-                          FILE_DAMAGE)
+                archived = "workbook_version" not in item
+                base, rows = f.read_count(supplied, data["task"], data["mode"], archived_v1=archived)
+                f.require(data["uploads"].get(item["id"]) == rows and (
+                    archived or (item["workbook_version"] == f.COUNT and item["version"] == base
+                                 and item["product_fields"] == f.count_product_fields(rows))
+                ), FILE_DAMAGE)
         f.require((f.legacy(legacy) if legacy else {}) == data["sources"]
                   and count_ids == data["uploads"].keys(), FILE_DAMAGE)
     except (f.Error, StockError, frappe.PermissionError, FileNotFoundError):
@@ -370,10 +396,12 @@ def _assemble(data, row_choices, bucket_choices):
     for location in sorted(data["locations"]):
         targets.location(location)
     bindings = _bindings(data)
-    reference = review.references(data, targets, bindings)
+    preview = review.candidates(data, targets, bindings)
+    reference = review.references(data, targets, bindings, preview=preview)
     groups, excluded = review.reconciliation(data, targets, reference, row_choices, bucket_choices)
+    physical = coverage.reconcile(data, targets, bindings, preview, groups)
     dependencies = dict(targets.dependencies(), bindings={entry["id"]: entry for entry in bindings.values()})
-    return groups, excluded, dependencies
+    return groups, excluded, dependencies, physical
 
 
 def approve(task, version, request_id, *, rows, buckets, scope_reason, transit):
@@ -384,11 +412,13 @@ def approve(task, version, request_id, *, rows, buckets, scope_reason, transit):
         _verify_files(data)
         f.require(isinstance(transit, dict) and set(transit) == {"state", "reason"}
                   and transit["state"] in {"NONE", "EXCLUDED_WITH_HANDOFF"}, "OPENING_TRANSIT_REVIEW")
-        f.require(transit["state"] == "EXCLUDED_WITH_HANDOFF" or all(
-            row["action"] != "TRANSIT" for row in data["dispositions"].values()), "OPENING_TRANSIT_REVIEW")
-        groups, excluded, dependencies = _assemble(data, rows, buckets)
+        groups, excluded, dependencies, physical = _assemble(data, rows, buckets)
+        handoffs = sorted(key for key, outcome in physical.items() if outcome["outcome"] == "HANDOFF")
+        f.require(bool(handoffs) == (transit["state"] == "EXCLUDED_WITH_HANDOFF"), "OPENING_TRANSIT_REVIEW")
         data["review"] = dict(rows=rows, choices=buckets, groups=groups, excluded=excluded,
                               dependencies=dependencies, scope_reason=review.reason(scope_reason),
+                              source_coverage=physical, handoffs=handoffs,
+                              template_product=_product_projection(data),
                               transit=dict(state=transit["state"], reason=review.reason(transit["reason"])),
                               version=version, **_actor())
         return _append(data, task, request, "APPROVED", parent=version)
@@ -397,7 +427,7 @@ def approve(task, version, request_id, *, rows, buckets, scope_reason, transit):
 def _review_current(data):
     approved = data["review"]
     try:
-        groups, excluded, dependencies = _assemble(data, approved["rows"], approved["choices"])
+        groups, excluded, dependencies, physical = _assemble(data, approved["rows"], approved["choices"])
     except (f.Error, BatchError, StockError, frappe.ValidationError):
         return False
     def identities(buckets):
@@ -405,6 +435,7 @@ def _review_current(data):
                       [(row["row_key"], row["actual"]) for row in value["physical"]])
                 for key, value in buckets.items()}
     return (dependencies == approved["dependencies"] and excluded == approved["excluded"]
+            and physical == approved.get("source_coverage")
             and identities(groups) == identities(approved["groups"]))
 
 
@@ -428,7 +459,7 @@ def revise(task, version, request_id, reason, *, sources=False):
             return replay
         if sources:
             f.require(data["source_company"], "OPENING_SOURCE_NAMESPACE")
-            data.update(expected={}, counts={})
+            data.update(expected={}, counts={}, source_coverage={})
         data.update(review=None, frozen=None, coverage={}, revision=dict(reason=review.reason(reason), **_actor()))
         return _append(data, task, request, "PARSED" if sources else "COUNTING", parent=version)
 
@@ -460,7 +491,11 @@ def inspect_sources(task, version=None, *, offset=0, limit=100):
         targets = Targets(data["company"], data["locations"])
         bindings = _bindings(data)
         rows = review.candidates(data, targets, bindings)
-        return dict(_receipt(data), total=len(rows), entries=_page(rows, offset, limit),
+        entries = _page(rows, offset, limit)
+        if OP.PRODUCT_READ not in policy.granted_operations():
+            entries = {key: {field: value for field, value in row.items() if field not in f.PRODUCT_FIELDS}
+                       for key, row in entries.items()}
+        return dict(_receipt(data), total=len(rows), entries=entries,
                     bindings=[dict(entry, checksum=digest(entry)) for entry in bindings.values()],
                     field_confirmation=data["field_confirmation"],
                     files=[item for item in data["files"] if item["purpose"] == "legacy"])
@@ -502,40 +537,80 @@ def _difference_preview(data):
         difference = review.comparable_group(group, lines) if complete else None
         result[key] = dict(bucket=group["bucket"] if group else lines[0]["bucket"],
                            sources=group["sources"] if group else [], physical=lines,
-                           old_reference=group["old_reference"] if group else None, result=difference)
+                           old_reference=group["old_reference"] if group else None, result=difference,
+                           suspected_duplicates=sorted(review.suspected_duplicates(lines)))
     return result
 
 
 def inspect_review(task, version=None, *, offset=0, limit=100):
     with connection(snapshot=True):
         _, data = _read(task, version, REVIEW, raw=True)
-        groups = _difference_preview(data)
-        return dict(_receipt(data), total=len(groups), entries=_page(groups, offset, limit),
-                    coverage=data["coverage"], files=[item for item in data["files"] if item["purpose"] == "count"])
+        approved = data["review"]
+        groups = approved["groups"] if approved else _difference_preview(data)
+        entries = _page(groups, offset, limit)
+        if OP.PRODUCT_READ not in policy.granted_operations():
+            entries = _restrict_group_products(entries)
+        return dict(_receipt(data), total=len(groups), entries=entries, coverage=data["coverage"],
+                    source_coverage=approved["source_coverage"] if approved and "source_coverage" in approved
+                    else data.get("source_coverage", {}),
+                    files=[item for item in data["files"] if item["purpose"] == "count"])
+
+
+def _restrict_group_products(groups):
+    return {key: dict(group, sources=[
+        dict(source, source={field: value for field, value in source["source"].items()
+                             if field not in f.PRODUCT_FIELDS}) for source in group["sources"]
+    ]) for key, group in groups.items()}
+
+
+def _only(values):
+    items = {value for value in values if value}
+    return next(iter(items)) if len(items) == 1 else None
+
+
+def _product_projection(data):
+    from ..catalog import read as products
+
+    return {row["id"]: dict(
+        attributes=json.dumps(row["specification"]["attributes"], ensure_ascii=False, default=str)
+        if row["specification"]["attributes"] else None,
+        legacy_sku_code=_only(item["value"] for item in row["identifiers"]
+                              if item["kind"] == "LEGACY" and item["source"] == "legacy-material"),
+        legacy_spec_code=_only(item["value"] for item in row["specification"]["historical_identifiers"]
+                               if item["source"] == "legacy-material"),
+    ) for row in products.by_ids({line["bucket"]["sku"] for line in data["counts"].values()}, details=True).values()}
 
 
 def _template_rows(data, *, product):
-    from ..catalog import read as products
-
-    references = _references(data) if data["mode"] == "OPEN" else {}
+    approved = data["review"]
+    references = {}
+    if data["mode"] == "OPEN":
+        if approved:
+            references = {key: dict(group, old_reference=group["result"]["reference"])
+                          for key, group in approved["groups"].items()}
+        else:
+            references = _references(data)
     projection = {}
     if product:
-        for row in products.by_ids({line["bucket"]["sku"] for line in data["counts"].values()},
-                                   include_specification=True).values():
-            projection[row["id"]] = row["specification"]["attributes"]
-    for key, line in sorted(data["counts"].items()):
+        if approved:
+            f.require("template_product" in approved, "OPENING_HISTORICAL_PROJECTION_UNAVAILABLE")
+            projection = approved["template_product"]
+        else:
+            projection = _product_projection(data)
+    rows = {line["row_key"]: line for group in approved["groups"].values()
+            for line in group["physical"]} if approved else data["counts"]
+    for key, line in sorted(rows.items()):
         bucket = line["bucket"]
-        attrs = projection.get(bucket["sku"])
         row = dict(row_key=key, sku_code=bucket["sku_code"], product=bucket["product"], brand=bucket["brand"],
-                   attributes=json.dumps(attrs, ensure_ascii=False, default=str) if attrs else None,
                    warehouse=bucket["warehouse_name"], location_id=bucket["location"], location=bucket["location_name"],
                    batch_type=bucket["batch"]["mode"], batch_no=bucket["batch"].get("batchNo"), unit=bucket["unit"],
                    actual=line["actual"], counter=line["counter"], counted_at=line["counted_at"], note=line["note"])
+        row.update(projection.get(bucket["sku"], {}))
         if reference := references.get(bucket["key"]):
             row["old_reference"] = reference["old_reference"]
-            codes = {source["source"]["legacy_sku_code"] for source in reference["sources"]}
-            if len(codes) == 1:
-                row["legacy_sku_code"] = next(iter(codes))
+            if product:
+                code = _only(source["source"]["legacy_sku_code"] for source in reference["sources"])
+                row["legacy_sku_code"] = code or row.get("legacy_sku_code")
         yield row
 
 
@@ -554,13 +629,16 @@ def export_template(task, version, *, product=False):
     f.require(type(product) is bool, "OPENING_TEMPLATE_PROJECTION")
     with store.transaction() as pending:
         authorize(COUNT, locked=True)
-        _, data = _read(task, version, COUNT)
-        f.require(data["state"] in {"COUNTING", "PENDING_REVIEW", "APPROVED", "FROZEN"}, INACTIVE)
+        header, data = _read(task, version, COUNT)
+        f.require(data["review"] or (data["id"] == header.current_version and
+                                    data["state"] in {"COUNTING", "PENDING_REVIEW"}), INACTIVE)
         purpose = data["mode"].lower()
         _export_permission(data, purpose, product, locked=True)
+        rows = list(_template_rows(data, product=product))
+        fields = {field for row in rows for field in f.PRODUCT_FIELDS if row.get(field)}
         return store.save_file(pending, task, uuid4().hex, f"opening-{purpose}.xlsx", purpose,
-                               lambda stream: f.write_count(stream, task, data["mode"], _template_rows(data, product=product)),
-                               version=data["id"], product=product)
+                               lambda stream: f.write_count(stream, task, data["mode"], rows, revision=data["id"]),
+                               version=data["id"], product_fields=fields, workbook_version=f.COUNT)
 
 
 def export_report(task, version):
@@ -573,19 +651,27 @@ def export_report(task, version):
         f.require(data["review"], "OPENING_REVIEW_REQUIRED")
         _verify_files(data)
         headers = ("bucket", "sku", "warehouse", "location", "batch_type", "batch_no", "unit",
-                   "old_reference", "actual", "difference", "comparison", "reason")
+                   "old_reference", "trusted_subtotal", "actual", "difference", "comparison", "reason")
         lines = [headers]
         for key, group in sorted(data["review"]["groups"].items()):
             bucket, result = group["bucket"], group["result"]
             lines.append((key, bucket["sku_code"], bucket["warehouse_name"], bucket["location_name"],
                           bucket["batch"]["mode"], bucket["batch"].get("batchNo"), bucket["unit"],
-                          result["reference"], result["actual"], result["difference"], result["comparison"],
+                          result["reference"], result.get("trusted_subtotal"), result["actual"], result["difference"], result["comparison"],
                           group["decision"].get("difference")))
         disposed = [("source", "disposition", "reason", "reviewer", "time")]
         disposed.extend((key, item["action"], item["reason"], item["actor"], item["at"])
                         for key, item in sorted(data["dispositions"].items()))
+        physical = [("source", "outcome", "evidence", "count_row", "handoff", "reviewer", "time")]
+        physical.extend((key, row["outcome"], row.get("evidence") or row.get("reason"),
+                         row.get("row") or row.get("retained"), row.get("reference"), row["actor"], row["at"])
+                        for key, row in sorted(data["review"].get("source_coverage", {}).items()))
+        scope = [("task", "version", "location", "warehouse", "handoff_count", "company_readiness")]
+        scope.extend((task, data["id"], location, warehouse_id, str(len(data["review"].get("handoffs", []))),
+                      "NOT_EVALUATED") for location, warehouse_id in sorted(data["locations"].items()))
         return store.save_file(pending, task, uuid4().hex, "opening-review.xlsx", "report",
-                               lambda stream: xlsx.write(stream, {"Reconciliation": lines, "Sources": disposed}),
+                               lambda stream: xlsx.write(stream, {"Reconciliation": lines, "Sources": disposed,
+                                                                 "Physical outcomes": physical, "Scope": scope}),
                                version=data["id"])
 
 
@@ -594,11 +680,20 @@ def download(task, file_id):
         _, data = _read(task, None)
         item = store.file(task, policy._record_id(file_id))
         purpose = item["purpose"]
-        if purpose in {"legacy", "count"}:
-            _access(data, REVIEW if purpose == "count" else None, raw=True)
+        if purpose == "legacy":
+            _access(data, None, raw=True)
+        elif purpose == "count":
+            grants = _access(data, REVIEW, raw=True)
+            required = {OP.PRODUCT_READ, OP.EXPORT}
+            if data["mode"] == "OPEN":
+                required.add(OP.OPENING_OPEN_BOOK)
+            if not required <= grants:
+                policy.deny()
         else:
+            if "product_fields" not in item:
+                policy.deny()
             _, evidence = _read(task, item["version"])
-            _export_permission(evidence, purpose, item["product"])
+            _export_permission(evidence, purpose, bool(item["product_fields"]))
         return item["name"], store.read_file(item)
 
 
@@ -609,7 +704,7 @@ def verify_frozen(task, version):
         task = policy._record_id(task)
         header = store.record(store.TASK, task, lock=True)
         anchor = store.open_seal(header)
-        _access(anchor, FREEZE, raw=True, locked=True)
+        grants = _access(anchor, FREEZE, raw=True, locked=True)
         try:
             data = _version(task, version)
         except f.Error:
@@ -623,12 +718,23 @@ def verify_frozen(task, version):
                       and approved["review"] == data["review"]
                       and all(approved[key] == data[key] for key in (
                           "company", "locations", "files", "sources", "dispositions", "coverage", "counts",
-                      )), FILE_DAMAGE)
+                      )) and approved.get("source_coverage") == data.get("source_coverage"), FILE_DAMAGE)
         except (f.Error, KeyError, frappe.PermissionError):
             return {"status": "EVIDENCE_DAMAGED"}
         if header.current_version != version:
             return {"status": "SUPERSEDED"}
+        if "source_coverage" not in data["review"]:
+            return {"status": "REVIEW_REQUIRED"}
         lock_stock_writes()
         if not _review_current(data):
             return {"status": "DEPENDENCIES_CHANGED"}
-        return {"status": "VALID", "digest": digest(data), "manifest": data}
+        # Uploaded worksheets have their own reviewer and download checks.
+        # The digest binds the full sealed record, including withheld evidence.
+        manifest = {key: value for key, value in data.items() if key != "uploads"}
+        if OP.PRODUCT_READ not in grants:
+            manifest["review"] = {key: value for key, value in data["review"].items() if key != "template_product"}
+            manifest["review"]["groups"] = _restrict_group_products(data["review"]["groups"])
+        return {"status": "VALID", "digest": digest(data), "manifest": manifest,
+                "coverage": {"scope": data["scope_kind"], "locations": sorted(data["locations"]),
+                             "handoff_count": len(data["review"]["handoffs"]),
+                             "company_readiness": "NOT_EVALUATED"}}

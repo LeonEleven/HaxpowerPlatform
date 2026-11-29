@@ -14,6 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps/haxpower_v1")
 
 from haxpower_v1.opening_inventory import demo, formats as f
 
+REVISION = "a" * 32
+
 
 class OpeningFormatsTest(TestCase):
     def test_four_real_headers_and_typed_anomalies(self):
@@ -38,7 +40,7 @@ class OpeningFormatsTest(TestCase):
         sentinel = "987654321-reference-private"
         stream = BytesIO()
         with patch.object(f.xlsx, "write", side_effect=lambda output, sheets: output.write(workbook(sheets))):
-            f.write_count(stream, "task", "BLIND", [{"note": "=1+1", "old_reference": sentinel, "sku_code": "P000001-001"}])
+            f.write_count(stream, "task", "BLIND", [{"note": "=1+1", "old_reference": sentinel, "sku_code": "P000001-001"}], revision=REVISION)
         with ZipFile(stream) as book:
             self.assertTrue(all(sentinel.encode() not in book.read(member) for member in book.namelist()))
         row, = f.count(("file", "blind.xlsx", stream.getvalue()), "task", "BLIND").values()
@@ -50,7 +52,7 @@ class OpeningFormatsTest(TestCase):
             f.count(("file", "blind.xlsx", stream.getvalue()), "other", "BLIND")
 
     def test_exact_tokens_and_forbidden_formulas(self):
-        schema = {"Instructions": [("version", "mode", "task"), (f.COUNT, "OPEN", "task")],
+        schema = {"Instructions": [("version", "mode", "task", "revision"), (f.COUNT, "OPEN", "task", REVISION)],
                   "Count": [f.count_headers("OPEN"), ["row", "P000001-001"]]}
         schema["Count"][1].extend([None] * (f.COUNT_HEADERS.index("actual") - 2))
         schema["Count"][1].append(("n", "<v>1.234567890123456789e-9</v>"))
@@ -64,3 +66,20 @@ class OpeningFormatsTest(TestCase):
         schema["Count"][1][-1] = ("n", "<f>2+2</f><v>4</v>")
         with self.assertRaisesRegex(f.Error, "WORKBOOK_FORMULA"):
             f.count(("file", "open.xlsx", workbook(schema)), "task", "OPEN")
+
+    def test_archived_v1_requires_explicit_mode_and_v2_classifies_values(self):
+        previous = {"Instructions": [("version", "mode", "task"), (f.COUNT_V1, "OPEN", "task")],
+                    "Count": [f.count_headers("OPEN", archived_v1=True), ["row", "P000001-001", "old-code"]]}
+        old = ("file", "old.xlsx", workbook(previous))
+        with self.assertRaisesRegex(f.Error, "OPENING_TEMPLATE_VERSION"):
+            f.read_count(old, "task", "OPEN")
+        revision, rows = f.read_count(old, "task", "OPEN", archived_v1=True)
+        self.assertIsNone(revision)
+        self.assertEqual(f.count_product_fields(rows), ["legacy_sku_code"])
+        row = dict(sku_code="P000001-001", attributes="{}", legacy_spec_code="old-spec")
+        entries = [f.count_headers("BLIND"), [row.get(key) for key in f.count_headers("BLIND")]]
+        new = workbook({"Instructions": [("version", "mode", "task", "revision"),
+                                         (f.COUNT, "BLIND", "task", REVISION)], "Count": entries})
+        base, rows = f.read_count(("file", "new.xlsx", new), "task", "BLIND")
+        self.assertEqual(base, REVISION)
+        self.assertEqual(f.count_product_fields(rows), ["attributes", "legacy_spec_code"])

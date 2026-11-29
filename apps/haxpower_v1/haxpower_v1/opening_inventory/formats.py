@@ -8,7 +8,9 @@ from ..migration import formats as master, xlsx
 
 Error = xlsx.MigrationError
 LEGACY = "legacy-opening-1"
-COUNT = "haxpower-opening-count-1"
+COUNT_V1 = "haxpower-opening-count-1"
+COUNT = "haxpower-opening-count-2"
+PRODUCT_FIELDS = ("legacy_sku_code", "legacy_spec_code", "attributes")
 WAREHOUSE = "t_platform_warehouse"
 AREA_TYPE = "t_platform_wh_area_type"
 AREA = "t_platform_wh_area"
@@ -71,23 +73,49 @@ def legacy(files):
     return _sheets(files, LEGACY_HEADERS)
 
 
+def read_count(file, task, mode, *, archived_v1=False):
+    instructions = ("version", "mode", "task") if archived_v1 else ("version", "mode", "task", "revision")
+    # Read the instruction schema first so an older input gets a version error
+    # instead of being mistaken for a current worksheet with missing columns.
+    identity, name, payload = file
+    sheets = xlsx.read(name, payload)
+    require(set(sheets) == {"Instructions", "Count"}, "OPENING_WORKBOOK_SHEETS")
+    try:
+        meta, = xlsx.rows(identity, "Instructions", sheets["Instructions"], instructions)
+    except (Error, ValueError):
+        raise Error("OPENING_TEMPLATE_VERSION") from None
+    tag = COUNT_V1 if archived_v1 else COUNT
+    require(tuple(meta.cells[key].value if meta.cells[key].kind == "text" else None
+                  for key in ("version", "mode", "task")) == (tag, mode, task), "OPENING_TEMPLATE_VERSION")
+    revision = None if archived_v1 else meta.cells["revision"].value
+    require(archived_v1 or (meta.cells["revision"].kind == "text" and revision
+                            and re.fullmatch(r"[0-9a-f]{32}", revision)), "OPENING_TEMPLATE_VERSION")
+    rows = {row.key: asdict(row) for row in xlsx.rows(identity, "Count", sheets["Count"],
+                                                    count_headers(mode, archived_v1=archived_v1))}
+    require(len(rows) <= MAX_ROWS and sum(len(cell["value"] or "") for row in rows.values()
+                                        for cell in row["cells"].values()) <= MAX_EVIDENCE_CHARS,
+            "OPENING_ROW_LIMIT")
+    return revision, rows
+
+
 def count(file, task, mode):
-    headers = count_headers(mode)
-    sheets = _sheets([file], {"Instructions": ("version", "mode", "task"), "Count": headers})
-    meta = list(sheets["Instructions"].values())
-    require(len(meta) == 1 and tuple(text(meta[0], key) for key in ("version", "mode", "task"))
-            == (COUNT, mode, task), "OPENING_TEMPLATE_VERSION")
-    return sheets["Count"]
+    return read_count(file, task, mode)[1]
 
 
-def count_headers(mode):
+def count_headers(mode, *, archived_v1=False):
     require(mode in MODES, "OPENING_COUNT_MODE")
-    return COUNT_HEADERS + (("old_reference",) if mode == "OPEN" else ())
+    extra = () if archived_v1 else ("legacy_spec_code", "discovery_key")
+    return COUNT_HEADERS + extra + (("old_reference",) if mode == "OPEN" else ())
 
 
-def write_count(stream, task, mode, entries):
+def count_product_fields(rows):
+    return sorted({field for row in rows.values() for field in PRODUCT_FIELDS
+                   if row["cells"].get(field, {}).get("value") not in (None, "")})
+
+
+def write_count(stream, task, mode, entries, *, revision):
     headers = count_headers(mode)
-    xlsx.write(stream, {"Instructions": [("version", "mode", "task"), (COUNT, mode, task)],
+    xlsx.write(stream, {"Instructions": [("version", "mode", "task", "revision"), (COUNT, mode, task, revision)],
                         "Count": [headers, *(tuple(row.get(field) for field in headers) for row in entries)]})
 
 

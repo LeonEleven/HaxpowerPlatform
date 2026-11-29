@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+**2026-11-29（Asia/Shanghai）V1-16C PR #33 架构审查补充。** 基线为 `37a29a0d34fa0c77cfa2a93c3397e3a7383b0a9e`，App 保持 0.19.0。隔离站复现普通明盘旧编码泄漏及无运输证据的排除。补充实际字段分类和撤权重验、排除行实物证据、带版本的盘点工作簿、确定与疑似重复处理、明盘差异及封存历史投影。复验证据随原 Draft PR 更新。 [Draft PR #33](https://github.com/LeonEleven/HaxpowerPlatform/pull/33) · [审查基线 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46223446388) · [期初库存契约](V1-16C-OPENING-INVENTORY.md)
+
 **2026-11-29（Asia/Shanghai）V1-16C 实施基线。** PR #32 于 2026-11-28 23:52:19 手动合并，`origin/main` 为 `342dc09fcaaddad8116ba2a8cd106ed2210a469f`，App 0.18.0。最终复审提交 `4223604edfb7c7325b2e95abd2fb6e36cb9907f2` 修复六项问题，包括人工字段变更保护、跨任务目标竞争、执行期源证据重验、历史状态审核、旧式编码兼容及完整来源缺失范围。最终 CI 46153192714 通过。规模演练含首次 260 规格／548 SKU，重放身份一致，第二版 261 规格／550 SKU。三轮审核后阻断均为零，既有库存和业务历史一致。 [已合并 PR #32](https://github.com/LeonEleven/HaxpowerPlatform/pull/32) · [V1-16B 最终 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46153192714)
 
 **2026-11-29（Asia/Shanghai）V1-16C 工程交付。** App 0.19.0 提供期初旧库存适配、来源映射、明盘与盲盘、差异及不可变冻结。工程数据仅使用合成记录。下一阶段 V1-17 须独立授权并确认 B12。正式员工库存数量 HTTP 写入保持关闭。 [Draft PR #33](https://github.com/LeonEleven/HaxpowerPlatform/pull/33) · [期初库存契约](V1-16C-OPENING-INVENTORY.md)

@@ -22,6 +22,7 @@ from haxpower_v1.adapters.erpnext import item
 from haxpower_v1.catalog.initial_configuration import initialize
 from haxpower_v1.inventory.operations.dto import StockError
 from haxpower_v1.migration import demo as catalog_demo, formats as catalog_formats, xlsx
+from haxpower_v1.migration.formats import digest
 from haxpower_v1.opening_inventory import demo, formats as f, service, store
 from haxpower_v1.warehouse import service as warehouses
 from haxpower_v1.warehouse.test_warehouse import make_company
@@ -57,9 +58,9 @@ def _source_book(tables):
     return stream.getvalue()
 
 
-def _count_book(task, mode, entries):
+def _count_book(state, mode, entries):
     stream = BytesIO()
-    f.write_count(stream, task, mode, entries)
+    f.write_count(stream, state["task"], mode, entries, revision=state["id"])
     return stream.getvalue()
 
 
@@ -114,6 +115,9 @@ def _setup(tag):
         "reviewer": (OP.OPENING_REVIEW, OP.EXPORT), "freezer": (OP.OPENING_FREEZE,),
         "counter": (OP.OPENING_COUNT, OP.EXPORT), "open-book": (OP.OPENING_COUNT, OP.OPENING_OPEN_BOOK, OP.EXPORT,
                                                               OP.PRODUCT_READ),
+        "open-basic": (OP.OPENING_COUNT, OP.OPENING_OPEN_BOOK, OP.EXPORT),
+        "product-reviewer": (OP.OPENING_REVIEW, OP.PRODUCT_READ, OP.EXPORT),
+        "raw-reviewer": (OP.OPENING_REVIEW, OP.PRODUCT_READ, OP.EXPORT, OP.OPENING_OPEN_BOOK),
         "no-export": (OP.OPENING_COUNT,), "selected": (OP.OPENING_COUNT, OP.EXPORT, OP.OPENING_PREPARE),
         "none": (OP.OPENING_COUNT, OP.EXPORT), "product": (OP.PRODUCT_READ,),
         "inventory": (OP.INVENTORY_READ,), "master": (OP.MIGRATION_OPERATE, OP.MIGRATION_REVIEW), "guest-cap": (),
@@ -178,6 +182,37 @@ def _concurrent_count(site, task, actor, data, settings):
     require(results[0] == results[1], "concurrent count replay did not return original revision")
     denied(f.Error, lambda: _step(service.upload_count, task, "actual.xlsx", data), "OPENING_VERSION_INACTIVE")
     return results[0]
+
+
+def _competing_edits(site, state, actors, row, settings):
+    gate = Barrier(2)
+
+    def edit(label):
+        frappe.init(site=site, sites_path=str(Path.cwd()))
+        frappe.connect()
+        frappe.set_user(actors[label])
+        frappe.conf[item.SETTINGS] = settings
+        try:
+            content = _count_book(state, "BLIND", [dict(row, note="independent edit by " + label)])
+            gate.wait(timeout=15)
+            return _step(service.upload_count, state, "edit.xlsx", content)
+        except f.Error as exc:
+            require(str(exc) == "OPENING_VERSION_INACTIVE", "unexpected competing edit failure")
+            return None
+        finally:
+            frappe.destroy()
+
+    with ThreadPoolExecutor(2) as pool:
+        pending = [pool.submit(edit, label) for label in ("counter", "no-export")]
+        result, = [receipt for future in pending if (receipt := future.result(timeout=60))]
+    return result
+
+
+def _review_choices(details):
+    return {key: dict(source_merge=NOTE, count_merge=NOTE, difference=NOTE,
+                      duplicate_evidence={row: "Synthetic distinct tally " + row
+                                          for row in item.get("suspected_duplicates", [])})
+            for key, item in details.items()}
 
 
 def _count_rows(rows):
@@ -254,20 +289,37 @@ def run(site, *, dataset=None, scale=False):
             sample = entries[0]
             for qty, code in (("-1", "STOCK_QUANTITY_SIGN"), ("100001", "STOCK_QUANTITY_LIMIT"),
                               ("1.25", "STOCK_QUANTITY_PRECISION")):
-                invalid = _count_book(task, "BLIND", [dict(sample, actual=qty)])
+                invalid = _count_book(state, "BLIND", [dict(sample, actual=qty)])
                 denied(StockError, lambda: _step(service.upload_count, state, "bad.xlsx", invalid), code)
-            discovery = dict(sample, row_key=None, actual="100000", batch_type="BATCH", batch_no="Discovery",
+            discovery = dict(sample, row_key=None, discovery_key=_id(), actual="100000", batch_type="BATCH", batch_no="Discovery",
                              counted_at="2026-01-02T03:10:05+08:00")
-            entries.extend([discovery, dict(discovery, counted_at="2026-01-02T03:11:05+08:00")])
-        actual = _count_book(task, "BLIND", entries)
+            entries.extend([discovery, dict(discovery, discovery_key=_id(), counted_at="2026-01-02T03:11:05+08:00")])
+        actual = _count_book(state, "BLIND", entries)
         state = (_step(service.upload_count, state, "actual.xlsx", actual) if scale else
                  _concurrent_count(site, state, actors["counter"], actual, frappe.conf[item.SETTINGS]))
+        if not scale:
+            state = _competing_edits(site, state, actors, entries[0], frappe.conf[item.SETTINGS])
         _stock_equal(before)
         state = _step(service.submit, state, {loc: NOTE for loc in locations.values()})
         _as(actors, "reviewer")
+        if not scale:
+            uploaded = next(file for file in service.inspect_review(task)["files"] if file["name"] == "actual.xlsx")
+            denied(frappe.PermissionError, lambda: service.download(task, uploaded["id"]), "Haxpower access is denied")
+            _as(actors, "raw-reviewer")
+            require(service.download(task, uploaded["id"])[1] == actual, "raw blind evidence changed")
+            _as(actors, "counter")
+            denied(frappe.PermissionError, lambda: service.download(task, uploaded["id"]), "Haxpower access is denied")
+            _as(actors, "reviewer")
         details = _all(service.inspect_review, state)
-        choices = {key: dict(source_merge=NOTE, count_merge=NOTE, difference=NOTE) for key in details}
+        choices = _review_choices(details)
         decision = dict(rows={}, buckets=choices, scope_reason=NOTE, transit={"state": "NONE", "reason": NOTE})
+        absent = {key: dict(outcome="ABSENT", location=proposed[key]["location"],
+                            observer="Synthetic observer", observed_at="2026-01-02T03:04:05+08:00",
+                            evidence="Synthetic field count found no corresponding physical units at the verified leaf")
+                  for key, value in dispositions.items() if value["action"] == "MISSING_MASTER"}
+        if absent:
+            denied(f.Error, lambda: _step(service.approve, state, **decision), "OPENING_PHYSICAL_DISPOSITION_REQUIRED")
+            state = _step(service.review_exclusions, state, absent)
         review_id = _id()
         approved = service.approve(task, state["id"], review_id, **decision)
         require(approved == service.approve(task, state["id"], review_id, **decision), "review replay differed")
@@ -280,7 +332,9 @@ def run(site, *, dataset=None, scale=False):
         require(frozen == service.freeze(task, approved["id"], freeze_id), "freeze replay differed")
         verified = service.verify_frozen(task, frozen["id"])
         require(verified["status"] == "VALID", "initial frozen manifest not valid")
-        groups = verified["manifest"]["review"]["groups"]
+        decision_evidence = verified["manifest"]["review"]
+        groups = decision_evidence["groups"]
+        exclusions = decision_evidence["source_coverage"]
         zero = sum(f.Decimal(row["result"]["actual"]) == 0 for row in groups.values())
         require(zero > 0, "explicit counted zero disappeared")
         _stock_equal(before)
@@ -289,8 +343,12 @@ def run(site, *, dataset=None, scale=False):
             require(any(row["result"]["actual"] == "200000" for row in groups.values()),
                     "per-line limit was applied to the entire bucket")
             _negative_checks(task, frozen, approved, actors, company, locations, before)
+            from opening_review_probe import handoff, run as review_cases
+
+            review_cases(company, dataset, locations, actors, tables, before)
+            handoff(company, dataset, locations, actors, tables)
         print(f"V1-16C opening: source={len(proposed)}, source issues={sum(bool(row['issues']) for row in proposed.values())}, "
-              f"disposed={len(dispositions)}, final blockers=0, count rows={len(entries)}, buckets={len(groups)}, "
+              f"disposed={len(dispositions)}, physical exclusions={len(exclusions)}, final blockers=0, count rows={len(entries)}, buckets={len(groups)}, "
               f"zero buckets={zero}, preparation={counting_started - started:.2f}s, "
               f"end-to-end={monotonic() - started:.2f}s. Existing stock facts unchanged.", flush=True)
     frappe.set_user("Administrator")
@@ -351,9 +409,8 @@ def _negative_checks(task, frozen, approved, actors, company, locations, before)
     state = _step(service.submit, revision, {loc: NOTE for loc in locations.values()})
     _as(actors, "reviewer")
     details = _all(service.inspect_review, state)
-    choices = {key: dict(source_merge=NOTE, count_merge=NOTE, difference=NOTE) for key in details}
-    approved = _step(service.approve, state, rows={}, buckets=choices, scope_reason=NOTE,
-                     transit={"state": "EXCLUDED_WITH_HANDOFF", "reason": NOTE})
+    approved = _step(service.approve, state, rows={}, buckets=_review_choices(details), scope_reason=NOTE,
+                     transit={"state": "NONE", "reason": NOTE})
     _as(actors, "freezer")
     _step(service.freeze, approved)
 
@@ -379,11 +436,17 @@ def recovered():
             evidence = store.open_seal(store.record(store.VERSION, header.current_version))
             if evidence["state"] != "FROZEN":
                 continue
-            found += 1
             frappe.set_user(evidence["frozen"]["actor"])
             result = service.verify_frozen(header.name, header.current_version)
-            require(result["status"] == "VALID" and result["manifest"] == evidence,
-                    "opening manifest or private files did not survive restore")
+            if "source_coverage" not in evidence["review"]:
+                require(result["status"] == "REVIEW_REQUIRED", "legacy manifest unexpectedly eligible")
+                continue
+            found += 1
+            require(result["status"] == "VALID" and result["digest"] == digest(evidence)
+                    and result["manifest"]["files"] == evidence["files"]
+                    and "uploads" not in result["manifest"]
+                    and "template_product" not in result["manifest"]["review"],
+                    "opening manifest, product boundary or private files did not survive restore")
         require(found, "no frozen opening manifest on recovered site")
     frappe.set_user("Administrator")
     print(f"V1-16C restore verified {found} intact frozen manifests with private source and count evidence.")

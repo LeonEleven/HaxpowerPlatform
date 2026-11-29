@@ -130,8 +130,10 @@ def candidates(data, targets, bindings):
         if not target_wh or not location:
             issues.add("SOURCE_POSITION_MAPPING_MISSING")
         elif (target_wh["target"] != location["warehouse"]
-              or data["locations"].get(target_loc) != target_wh["target"]):
+              or (target_loc in data["locations"] and data["locations"][target_loc] != target_wh["target"])):
             issues.add("SOURCE_TARGET_POSITION_CONFLICT")
+        if target_loc and target_loc not in data["locations"]:
+            issues.add("SOURCE_POSITION_OUTSIDE_SCOPE")
         sku = legacy_code = None
         if material and origin == company:
             resolved = _try(lambda: targets.source_sku(data["dataset"] + "/" + company, material), issues)
@@ -190,8 +192,9 @@ def normalize_dispositions(choices, preview, actor):
     return output
 
 
-def references(data, targets, bindings):
-    preview = candidates(data, targets, bindings)
+def references(data, targets, bindings, *, preview=None):
+    if preview is None:
+        preview = candidates(data, targets, bindings)
     decisions = data["dispositions"]
     f.require(preview.keys() == decisions.keys(), "OPENING_SOURCE_UNRESOLVED")
     groups = {}
@@ -206,7 +209,7 @@ def references(data, targets, bindings):
             if action == "INVALID_SOURCE":
                 f.require(bool(entry["issues"]), "OPENING_SOURCE_DISPOSITION")
             if action == "OUT_OF_SCOPE":
-                f.require(entry["location"] not in data["locations"], "OPENING_SOURCE_DISPOSITION")
+                f.require(entry["location"] and entry["location"] not in data["locations"], "OPENING_SOURCE_DISPOSITION")
             original = decision.get("duplicate_of")
             if action == "DUPLICATE":
                 f.require(isinstance(original, str) and original in preview and original != key and entry["source_id"]
@@ -235,9 +238,20 @@ def references(data, targets, bindings):
         group = groups.setdefault(target["key"], dict(bucket=target, sources=[], old_reference=None))
         group["sources"].append(dict(row=key, source=entry, comparable=reference))
     for group in groups.values():
-        if all(entry["comparable"] for entry in group["sources"]):
-            group["old_reference"] = f.total(entry["source"]["old"] for entry in group["sources"])
+        trusted = [entry["source"]["old"] for entry in group["sources"] if entry["comparable"]]
+        group["trusted_subtotal"] = f.total(trusted) if trusted else None
+        if len(trusted) == len(group["sources"]):
+            group["old_reference"] = group["trusted_subtotal"]
     return groups
+
+
+def count_time(timestamp):
+    try:
+        parsed = datetime.fromisoformat(timestamp)
+        f.require(parsed.utcoffset() is not None and "T" in timestamp, "OPENING_COUNT_TIME")
+    except (TypeError, ValueError):
+        raise f.Error("OPENING_COUNT_TIME") from None
+    return parsed
 
 
 def count_input(row, targets):
@@ -256,11 +270,7 @@ def count_input(row, targets):
     counter, counted_at = (f.text(row, name) for name in ("counter", "counted_at"))
     if result is not None:
         reason(counter)
-        try:
-            parsed = datetime.fromisoformat(counted_at)
-            f.require(parsed.utcoffset() is not None and "T" in counted_at, "OPENING_COUNT_TIME")
-        except (TypeError, ValueError):
-            raise f.Error("OPENING_COUNT_TIME") from None
+        count_time(counted_at)
     note = f.text(row, "note")
     if note:
         reason(note)
@@ -271,7 +281,15 @@ def comparable_group(group, physical):
     actual = f.total(line["actual"] for line in physical)
     old = group["old_reference"] if group else None
     return dict(actual=actual, reference=old, difference=f.difference(actual, old) if old is not None else None,
-                comparison=("COMPARABLE" if old is not None else "INCOMPARABLE" if group else "NO_REFERENCE"))
+                trusted_subtotal=group["trusted_subtotal"] if group else None, comparison=("COMPARABLE" if old is not None else "INCOMPARABLE" if group else "NO_REFERENCE"))
+
+
+def suspected_duplicates(lines):
+    matches = defaultdict(list)
+    for line in lines:
+        if line["actual"] is not None:
+            matches[(line["counter"], count_time(line["counted_at"]), f.Decimal(line["actual"]))].append(line["row_key"])
+    return {key for group in matches.values() if len(group) > 1 for key in group}
 
 
 def reconciliation(data, targets, reference, row_choices, group_choices):
@@ -283,8 +301,11 @@ def reconciliation(data, targets, reference, row_choices, group_choices):
     for key, line in data["counts"].items():
         decision = row_choices.get(key)
         if decision:
-            f.require(isinstance(decision, dict) and set(decision) == {"action", "reason"}
-                      and decision["action"] in {"IDENTITY_CHANGE", "EXCLUDE"}, "OPENING_COUNT_DISPOSITION")
+            f.require(isinstance(decision, dict) and (
+                decision.get("action") == "IDENTITY_CHANGE" and set(decision) == {"action", "reason"}
+                or decision.get("action") == "EXCLUDE" and set(decision) == {"action", "reason", "covered_by"}
+                and isinstance(decision["covered_by"], str)
+            ), "OPENING_COUNT_DISPOSITION")
             reason(decision["reason"])
             if decision["action"] == "EXCLUDE":
                 excluded[key] = decision
@@ -301,6 +322,12 @@ def reconciliation(data, targets, reference, row_choices, group_choices):
         if line["expected_bucket"] and line["expected_bucket"] != b["key"]:
             f.require(decision and decision["action"] == "IDENTITY_CHANGE", "OPENING_COUNT_IDENTITY_REVIEW")
         accepted[b["key"]].append(dict(line, row_key=key, bucket=live))
+    kept = {line["row_key"]: line for lines in accepted.values() for line in lines}
+    for key, decision in excluded.items():
+        match = kept.get(decision["covered_by"])
+        f.require(data["counts"][key]["actual"] is not None and match
+                  and match["bucket"]["key"] == data["counts"][key]["bucket"]["key"],
+                  "OPENING_COUNT_EXCLUSION_UNCOVERED")
     f.require(reference.keys() <= accepted.keys(), "OPENING_REFERENCE_NOT_COUNTED")
     f.require(isinstance(group_choices, dict) and group_choices.keys() <= accepted.keys(),
               "OPENING_BUCKET_REVIEW")
@@ -309,14 +336,18 @@ def reconciliation(data, targets, reference, row_choices, group_choices):
         old = reference.get(key)
         result = comparable_group(old, lines)
         choice = group_choices.get(key, {})
-        f.require(isinstance(choice, dict) and set(choice) <= {"source_merge", "count_merge", "difference"},
+        f.require(isinstance(choice, dict) and set(choice) <= {"source_merge", "count_merge", "difference", "duplicate_evidence"},
                   "OPENING_BUCKET_REVIEW")
         if old and len(old["sources"]) > 1:
             reason(choice.get("source_merge"))
         if len(lines) > 1:
             reason(choice.get("count_merge"))
-        fingerprints = {(line["counter"], line["counted_at"], f.Decimal(line["actual"])) for line in lines}
-        f.require(len(fingerprints) == len(lines), "OPENING_COUNT_DUPLICATE_EVIDENCE")
+        duplicates = suspected_duplicates(lines)
+        witness = choice.get("duplicate_evidence", {})
+        f.require(isinstance(witness, dict) and witness.keys() == duplicates,
+                  "OPENING_COUNT_DUPLICATE_EVIDENCE")
+        f.require(len({reason(notes) for notes in witness.values()}) == len(witness),
+                  "OPENING_COUNT_DUPLICATE_EVIDENCE")
         if result["comparison"] != "COMPARABLE" or f.Decimal(result["difference"]) != 0:
             reason(choice.get("difference"))
         output[key] = dict(bucket=lines[0]["bucket"], physical=lines, sources=old["sources"] if old else [],

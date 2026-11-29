@@ -76,14 +76,14 @@ def transaction():
         raise
 
 
-def save_file(pending, task, key, name, purpose, writer, *, version=None, product=False):
+def save_file(pending, task, key, name, purpose, writer, *, version=None, product_fields=(), workbook_version=None):
     pending.append(key)
     try:
         size, checksum = private_files.store(key, writer, area=AREA)
     except OSError:
         raise Error("OPENING_FILE_STORAGE") from None
     data = dict(id=key, task=task, name=name, purpose=purpose, size=size, sha256=checksum,
-                version=version, product=product)
+                version=version, product_fields=sorted(product_fields), workbook_version=workbook_version)
     seal(FILE, key, data, task_id=task)
     return data
 

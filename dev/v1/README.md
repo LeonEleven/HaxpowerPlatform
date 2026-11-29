@@ -290,3 +290,5 @@ PR #32 补充验证使用 `master-migration-review` 和 `master-migration-scale`
 App 0.19.0 的期初文件、权限、流程和冻结验证见 [期初库存契约](../../docs/V1-16C-OPENING-INVENTORY.md)。在已有 openpyxl 的隔离开发环境运行 `python -m haxpower_v1.opening_inventory.demo dev/v1/data/opening-normal` 生成四张旧系统工作簿和明盲盘样例。使用 `--anomalies` 和单独目录生成异常样例。盘点实操通过任务服务导出绑定任务 ID 的模板。
 
 `integration` 在空站与带原生库存的合并 V1-16B 升级站运行 `opening`，恢复后用 `opening-recovered` 复验冻结和私有文件。合成规模探针使用既有 V1-16B 三轮迁移产生的来源映射完成 1,000 条旧库存参考的实盘及冻结，输出各阶段规模、审核、零库存和耗时。探针逐项比较既有 SKU 及原生库存、批次、单据、盘点版本、审批、纠错和幂等事实。
+
+PR #33 审查补充仍为 0.19.0。盘点第 2 版由当前任务导出并核对工作簿修订号，新增发现须分配一次稳定发现键。第 1 版的已存原件通过归档解析复验。合成专项覆盖带真实旧账面的明盘、字段撤权、独立实物处置、原生在途专项交接、两人并发、重复工作簿和封存历史报告。

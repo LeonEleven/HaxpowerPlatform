@@ -60,14 +60,16 @@ def generate(directory, *, anomalies=False):
         master_demo._write(directory / f"{sheet}.xlsx", {sheet: master_demo._table(f.LEGACY_HEADERS[sheet], entries)})
     for mode in ("OPEN", "BLIND"):
         with (directory / f"count-{mode.lower()}-template.xlsx").open("xb") as stream:
-            f.write_count(stream, UNBOUND_TASK, mode, [])
+            f.write_count(stream, UNBOUND_TASK, mode, [], revision=UNBOUND_TASK)
         rows = [
             dict(sku_code="P000001-001", location_id="SYNTHETIC", batch_type="NO_BATCH", unit="PC",
-                 actual=value, old_reference="9", counter="合成盘点员", counted_at="2026-01-02T03:04:05+08:00")
-            for value in ((None, "0", "1.1", "100001", "-1", "100000") if anomalies else ("0", "12"))
+                 discovery_key=f"{index:032x}", actual=value, old_reference="9", counter="合成盘点员", counted_at="2026-01-02T03:04:05+08:00")
+            for index, value in enumerate(
+                (None, "0", "1.1", "100001", "-1", "100000") if anomalies else ("0", "12"), 1
+            )
         ]
         with (directory / f"count-{mode.lower()}-example.xlsx").open("xb") as stream:
-            f.write_count(stream, UNBOUND_TASK, mode, rows)
+            f.write_count(stream, UNBOUND_TASK, mode, rows, revision=UNBOUND_TASK)
     return tables
 
 
