@@ -10,7 +10,7 @@
 | 物料、库位与单位 | Item、UOM、Warehouse 及受支持的主数据接口 | 产品分类、规格、品牌 SKU、属性模板和审计，领域仓库/库位至原生叶仓映射。 |
 | 批次和数量 | Batch、Serial and Batch Bundle、Stock Entry、Stock Reconciliation、有效 SLE、Bin | 明确批次选择、规范化、保留 ID 隔离，精确批次及十进制精度校验。尽早拒绝不足或错误映射。 |
 | 移库 | Material Transfer、在途仓、原生发出与 End Transit 关联、累计接收 | 源/目标仓授权，固化目标、SKU 与批次，隔离普通在途出库，管理退回及关闭。已完成后下游消耗的补偿须人工审核。 |
-| 盘点 | 原生 Stock Reconciliation 或经审查的正式调整单据 | 独立非冻结盘点任务，按 B05 校验 LOCATION、SKU、BUCKET 范围版本，拒绝过期任务并保留旧快照。V1-12 在受保护事务中校验往返变化，升级回填使用新版本代次。B12 的正式补录及记账截止仍待确认。 |
+| 盘点 | 原生 Stock Reconciliation 或经审查的正式调整单据 | 独立非冻结盘点任务，按 B05 校验 LOCATION、SKU、BUCKET 范围版本，拒绝过期任务并保留旧快照。V1-12 在受保护事务中校验往返变化，升级回填使用新版本代次。正式补录及记账截止按已批准 B12 验收。 |
 | 纠错与操作记录 | 保留原单据、原行及库存分配，追加新受支持单据 | 操作者、业务时点、原因、原单/新单关联、请求唯一性及权限。受控普通操作使用新调整，关闭原生取消入口。 |
 | 身份、审批与附件 | Frappe 用户、角色、会话、私有 File | 角色与仓库范围的治理、全局审批策略、提交记录、附件验证、访问与导出边界，自定义界面和日志。 |
 | 查询、报表与期初 | 标准批次数量或受支持的库存接口可提供服务端数据 | 逐桶读取及可见性过滤，领域 DTO、列表、详情、报表、导出、期初导入与清洗。所有入口须执行服务端权限检查。 |
@@ -79,7 +79,7 @@ V1-06 的 `b03-candidate-1` 源于 Stage 2B。它只在明确标记的合成样�
 
 原生适配向 ERPNext v16.55.0 的 `Stock Entry.insert()` 与 `submit()` 提交 Material Receipt。每行设置原生目标叶仓、库存 UOM、单位换算率 1、受管 Item 和精确批次。锁定版本在 `make_bundle_using_old_serial_batch_fields` 生成独立的入向 Bundle，并在 SLE 的提交路径中提交它。入库的 NO_BATCH 行使用 SKU 独立的系统 Batch。用户输出保留领域批次选择。
 
-原有守卫仅在当前收货事务和已核准的原生对象上允许对应写入。普通员工原生 REST/Desk 和正式收货 HTTP 仍关闭。禁止正式 Stock Entry 或 Bundle 被普通路径取消、删除或改量。受控连接保留提前提交与任意回调的拒绝，兼容首次 Bin 创建的保存点及 Frappe 文档缓存失效机制。B01 与 B03 已批准，正式启用仍需工程验证；B12 正式原生设置待确认。
+原有守卫仅在当前收货事务和已核准的原生对象上允许对应写入。普通员工原生 REST/Desk 和正式收货 HTTP 仍关闭。禁止正式 Stock Entry 或 Bundle 被普通路径取消、删除或改量。受控连接保留提前提交与任意回调的拒绝，兼容首次 Bin 创建的保存点及 Frappe 文档缓存失效机制。B01 与 B03 已批准，正式启用仍需工程验证；B12 正式原生设置待落实和验收。
 
 锁定版 `update_entries_after.set_precision` 在未配置原生精度时为 SLE 累计量使用两位小数。合成站设定三位前，实测两行的有效 SLE 为 1.125 和 0.125，但 Bin 被逐次舍入为 1.26。明确配置三位后，累计量、有效 SLE、Bundle、Batch 和 Bin 对齐。适配器在过账前拒绝缺少原生精度或原生精度低于 SKU 精度的站点。 [ERPNext 锁定源码](https://github.com/frappe/erpnext/blob/8e10a348daaa93853de8c36dc55ec789a440c219/erpnext/stock/stock_ledger.py#L765-L769)
 
@@ -98,7 +98,7 @@ Material Issue 通过 `Stock Entry.insert()` 和 `submit()` 过账。每行业�
 锁定的 ERPNext v16.55.0 要求启用 Add to Transit 的 Stock Entry 使用单独的非标准类型。隔离站配置 `HP V1 Transfer Dispatch`，Purpose 为 `Material Transfer` 且 `add_to_transit=1`。每行的 `s_warehouse` 是物理源叶仓，`t_warehouse` 是同公司的 Transit 类型叶仓。原生草稿和提交均携带明确的 Batch。
 [Stock Entry Type 验证](https://github.com/frappe/erpnext/blob/8e10a348daaa93853de8c36dc55ec789a440c219/erpnext/stock/doctype/stock_entry_type/stock_entry_type.py#L45-L61) · [Transit 校验](https://github.com/frappe/erpnext/blob/8e10a348daaa93853de8c36dc55ec789a440c219/erpnext/stock/doctype/stock_entry/stock_entry.py#L1184-L1222)
 
-原生发出使用 `insert()` 和 `submit()`。ERPNext 先依据源行建立 Outward Bundle，复制该 Bundle 生成同一 Detail 的 Inward Bundle，再分别过账源和目标方向 SLE。Detail 上的 Bundle 引用对应 Outward，入向引用从 Transit SLE 获取。对账核验两条腿、同批次、精确数量、目标物理库位、Bin 和 Batch 总量。合成候选允许原生库存估值随货移动，以会计精度核对每行净值为零，若产生 GL 则整个发出回滚。跨资产账户及正式会计配置仍由 B12 审定。
+原生发出使用 `insert()` 和 `submit()`。ERPNext 先依据源行建立 Outward Bundle，复制该 Bundle 生成同一 Detail 的 Inward Bundle，再分别过账源和目标方向 SLE。Detail 上的 Bundle 引用对应 Outward，入向引用从 Transit SLE 获取。对账核验两条腿、同批次、精确数量、目标物理库位、Bin 和 Batch 总量。合成候选允许原生库存估值随货移动，以会计精度核对每行净值为零，若产生 GL 则整个发出回滚。跨资产账户行为及正式会计配置按已批准 B12 验收。
 [原生两腿过账](https://github.com/frappe/erpnext/blob/8e10a348daaa93853de8c36dc55ec789a440c219/erpnext/stock/doctype/stock_entry/stock_entry.py#L2779-L2953) · [原生 Bundle 复制](https://github.com/frappe/erpnext/blob/8e10a348daaa93853de8c36dc55ec789a440c219/erpnext/controllers/stock_controller.py#L2872-L2922)
 
 原生发出作用域绑定认证员工、发出单、已验证源和在途叶仓及其原生行，保留 CRUD、取消、
@@ -120,7 +120,7 @@ App 以固化的目标、SKU、单位、批次与实际接收量构造原生 Mat
 返源单的原生接收引用为空，因此原生百分比只反映实际接收。含返源的领域单据关闭后，
 ERPNext 的 End Transit 计算仍会把已退数量显示为未接收量。员工的原生 End Transit 入口
 保持封闭，受控接收在每个原行上执行领域剩余额度，再核对原生库存和累计实收。
-两种动作均核对逐行估值守恒及无 GL，B12 的正式估值策略待审定。
+两种动作均核对逐行估值守恒及无 GL，B12 的正式估值策略仍待工程及生产验收。
 受控原生事务按当前数据库重新读取永续库存开关，隔离 ERPNext 在同一 Bench 进程的旧值。
 
 ## V1-12 Stock Reconciliation
@@ -150,7 +150,7 @@ V1-13 的库存审批由 Haxpower 服务管理。Stock Entry 和 Stock Reconcili
 
 ### V1-14 反向数量适配
 
-对原 SKU、叶仓、Batch 及 UOM 使用 Document 提交新增 Material Issue 或 Material Receipt。盘点按原生已分配净差反向，保留原 Stock Reconciliation。原生 Bundle、SLE、Batch、Bin 和 GL 随同一事务核对。隔离候选采用零估值，拒绝 GL 或价值差异，正式估值策略由 B12 审查。同桶后续依赖或已接收移库由应用留证处理。
+对原 SKU、叶仓、Batch 及 UOM 使用 Document 提交新增 Material Issue 或 Material Receipt。盘点按原生已分配净差反向，保留原 Stock Reconciliation。原生 Bundle、SLE、Batch、Bin 和 GL 随同一事务核对。隔离候选采用零估值，拒绝 GL 或价值差异，正式估值策略按已批准 B12 验收。同桶后续依赖或已接收移库由应用留证处理。
 
 ### V1-15 原生读取与下载边界
 
@@ -162,4 +162,4 @@ ERPNext SLE、Bundle、Batch、Bin 与轻量操作日志共同用于数量验证
 
 ## V1-16C 期初库存准备
 
-期初预览、清洗和冻结读取 ERPNext 位置及批次映射证据。正式位置主数据准备走既有授权服务。V1-17 负责专项签核后的原生数量执行。 [期初库存契约](V1-16C-OPENING-INVENTORY.md)
+期初预览、清洗和冻结读取 ERPNext 位置及批次映射证据。正式位置主数据准备走既有授权服务。V1-17 负责专项签核后的原生数量执行。原生 Material Receipt 加 Opening 标记为优先验证候选。按 B12 核对保护配置、统一 T0、显式零估值和精确数量，发现非预期财务流水须回滚。现有合成执行路径保留 `require_fixture` 边界。 [期初库存契约](V1-16C-OPENING-INVENTORY.md) · [V1-17 需求与规划](V1-17-REQUIREMENTS.md)

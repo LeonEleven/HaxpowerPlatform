@@ -8,7 +8,7 @@
 
 ## 当前阶段限制
 
-V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收和架构评审并合入 main。正式路线为 ERPNext v16 + 独立 HaxpowerPlatform Frappe App。B01、B03、B10 业务规则已批准。下一正式任务为 V1-17，实施前须确认 B12 期初相关规则和专项签核机制，并取得独立实施授权。正式员工库存数量 HTTP 写入保持关闭，开放须通过 [V1 验收清单](docs/V1-ACCEPTANCE-CHECKLIST.md) 并取得明确授权。 [V1-16 需求及规划](docs/V1-16-REQUIREMENTS.md)
+V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收和架构评审并合入 main。正式路线为 ERPNext v16 + 独立 HaxpowerPlatform Frappe App。B01、B03、B10（含 B10-07 补充规则）及 B12 已获业务批准。下一正式任务为 V1-17，A/B/C 候选拆分待工程评审。V1-17D 演示站规划已批准，安排于 V1-17 后、V1-18 前。各项实施须单独取得授权。正式员工库存数量 HTTP 写入保持关闭，开放须通过 [V1 验收清单](docs/V1-ACCEPTANCE-CHECKLIST.md) 并取得明确授权。 [V1-17 需求与规划](docs/V1-17-REQUIREMENTS.md)
 
 ## 职责与决策
 
