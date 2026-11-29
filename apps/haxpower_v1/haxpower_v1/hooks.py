@@ -122,3 +122,5 @@ has_permission["Stock Reconciliation"] = "haxpower_v1.adapters.erpnext.stock_cou
 after_install.append("haxpower_v1.approval.persistence.ensure_schema")
 
 after_install.append("haxpower_v1.catalog.migration.reconcile")
+
+after_install.append("haxpower_v1.opening_inventory.signoff.ensure_schema")

@@ -148,3 +148,7 @@ Migration Operate、Migration Review 和 Migration Execute 独立授予，均须
 期初准备、盘点、明盘、审核和冻结各有独立能力。任务访问要求覆盖所列全部仓库。旧表原件和历史处置还要求 Company 级 ALL。Excel 和产品技术字段分别重验。 [期初库存契约](V1-16C-OPENING-INVENTORY.md)
 
 明盘能力授权读取旧账参考，旧 SKU、旧规格标识及技术字段继续使用 PRODUCT_READ。模板按实际有值的产品列记录并重验授权。上传实盘原件下载要求期初审核、产品读取与 Excel 导出，明盘原件另需明盘能力。常规盘点及差异 DTO 继续按字段权限投影，迁移源证据沿用受保护的公司全范围入口。
+
+## V1-17A 正式期初专项能力
+
+新增 Opening Signoff、Opening Execute、Opening Exception Authorize 和 Opening T0 Approve，要求明确 Company ALL，零默认分配。System Maintain 确认站点配置还需独立站点授权。 [专项签核契约](V1-17A-OPENING-SIGNOFF.md)

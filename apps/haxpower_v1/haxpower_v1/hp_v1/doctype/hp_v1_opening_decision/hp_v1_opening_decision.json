@@ -1,0 +1,48 @@
+{
+  "doctype": "DocType",
+  "name": "HP V1 Opening Decision",
+  "module": "HP V1",
+  "engine": "InnoDB",
+  "field_order": [
+    "subject",
+    "kind",
+    "reference",
+    "checksum",
+    "evidence"
+  ],
+  "fields": [
+    {
+      "fieldname": "subject",
+      "fieldtype": "Data",
+      "label": "Subject",
+      "search_index": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "kind",
+      "fieldtype": "Data",
+      "label": "Kind",
+      "reqd": 1
+    },
+    {
+      "fieldname": "reference",
+      "fieldtype": "Data",
+      "label": "Reference",
+      "search_index": 1
+    },
+    {
+      "fieldname": "checksum",
+      "fieldtype": "Data",
+      "label": "Checksum",
+      "reqd": 1
+    },
+    {
+      "fieldname": "evidence",
+      "fieldtype": "Long Text",
+      "label": "Evidence",
+      "reqd": 1
+    }
+  ],
+  "permissions": [],
+  "allow_rename": 0
+}

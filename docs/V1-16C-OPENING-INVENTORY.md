@@ -74,3 +74,7 @@ App 0.19.0 在 `haxpower_v1.opening_inventory.service` 提供内部后端服务�
 ## 合成演练
 
 使用 Frappe 开发环境 Python 运行 `python -m haxpower_v1.opening_inventory.demo <输出目录>`，输出建议置于 `dev/v1/data/`。加 `--anomalies` 生成独立异常集。旧表使用 V1-16B 生成器第二版的稳定来源身份。独立生成的盘点样例使用占位任务 ID 和示例数据，用于格式演示。正式演练先在隔离站通过主数据迁移建立来源身份，再建立期初任务、绑定位置、导出当前任务的模板并上传实际盘点文件。V1 engineering 中的 `master-migration-scale` 使用 260 至 261 个规格及 548 至 550 个 SKU 的合成主数据，继续演练 3 仓、7 库位、约 1,000 条期初参考记录，输出实际审核和冻结统计。
+
+## V1-17A 冻结重验接入
+
+`verify_frozen` 保持原状态、摘要和授权投影。V1-17A 在共享库存守卫及调用方数据库事务内复用冻结核心，重验当前任务、版本、私有原件、审核关系和依赖。公司准备和签核由独立服务处理。 [专项签核契约](V1-17A-OPENING-SIGNOFF.md)

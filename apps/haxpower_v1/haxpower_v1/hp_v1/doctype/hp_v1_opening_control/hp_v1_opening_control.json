@@ -1,0 +1,69 @@
+{
+  "doctype": "DocType",
+  "name": "HP V1 Opening Control",
+  "module": "HP V1",
+  "engine": "InnoDB",
+  "field_order": [
+    "subject",
+    "scope_kind",
+    "active_plan",
+    "plan_version",
+    "state",
+    "signature",
+    "t0_approval",
+    "configuration",
+    "first_group"
+  ],
+  "fields": [
+    {
+      "fieldname": "subject",
+      "fieldtype": "Data",
+      "label": "Subject",
+      "search_index": 1,
+      "reqd": 1
+    },
+    {
+      "fieldname": "scope_kind",
+      "fieldtype": "Data",
+      "label": "Scope Kind",
+      "reqd": 1
+    },
+    {
+      "fieldname": "active_plan",
+      "fieldtype": "Data",
+      "label": "Active Plan"
+    },
+    {
+      "fieldname": "plan_version",
+      "fieldtype": "Data",
+      "label": "Plan Version"
+    },
+    {
+      "fieldname": "state",
+      "fieldtype": "Data",
+      "label": "State"
+    },
+    {
+      "fieldname": "signature",
+      "fieldtype": "Data",
+      "label": "Signature"
+    },
+    {
+      "fieldname": "t0_approval",
+      "fieldtype": "Data",
+      "label": "T0 Approval"
+    },
+    {
+      "fieldname": "configuration",
+      "fieldtype": "Data",
+      "label": "Configuration"
+    },
+    {
+      "fieldname": "first_group",
+      "fieldtype": "Data",
+      "label": "First Group"
+    }
+  ],
+  "permissions": [],
+  "allow_rename": 0
+}

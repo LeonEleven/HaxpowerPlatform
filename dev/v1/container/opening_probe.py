@@ -226,7 +226,7 @@ def _count_rows(rows):
     return values
 
 
-def run(site, *, dataset=None, scale=False):
+def run(site, *, dataset=None, scale=False, with_signoff=False):
     _ensure_native_units()
     tag = _id()[:8]
     tables = demo.sources(size=1000 if scale else 24, anomalies=not scale)
@@ -339,6 +339,11 @@ def run(site, *, dataset=None, scale=False):
         require(zero > 0, "explicit counted zero disappeared")
         _stock_equal(before)
 
+        if with_signoff:
+            from opening_signoff_probe import run as signoff
+
+            signoff(site, company, actors, verified, scale=scale)
+            _as(actors, "freezer")
         if not scale:
             require(any(row["result"]["actual"] == "200000" for row in groups.values()),
                     "per-line limit was applied to the entire bucket")
@@ -346,7 +351,7 @@ def run(site, *, dataset=None, scale=False):
             from opening_review_probe import handoff, run as review_cases
 
             review_cases(company, dataset, locations, actors, tables, before)
-            handoff(company, dataset, locations, actors, tables)
+            handoff(company, dataset, locations, actors, tables, site=site if with_signoff else None)
         print(f"V1-16C opening: source={len(proposed)}, source issues={sum(bool(row['issues']) for row in proposed.values())}, "
               f"disposed={len(dispositions)}, physical exclusions={len(exclusions)}, final blockers=0, count rows={len(entries)}, buckets={len(groups)}, "
               f"zero buckets={zero}, preparation={counting_started - started:.2f}s, "

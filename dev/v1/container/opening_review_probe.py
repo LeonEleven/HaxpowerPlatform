@@ -220,7 +220,7 @@ def no_reference(company, location, actors, entry):
             "missing legacy reference was treated as a quantity")
 
 
-def handoff(company, dataset, locations, actors, tables):
+def handoff(company, dataset, locations, actors, tables, *, site=None):
     from access_probe import synthetic_user
     from stock_probe import actor_session
     from transfer_probe import command
@@ -293,5 +293,9 @@ def handoff(company, dataset, locations, actors, tables):
             and result["coverage"]["handoff_count"] == 1 and not result["manifest"]["review"]["groups"],
             "handoff was not kept separate from physical readiness")
     _stock_equal(before)
+    if site:
+        from opening_signoff_probe import verify_handoff
+
+        verify_handoff(company, locations, first, actors, result)
     print("V1-16C review: unsupported TRANSIT rejected and verified native handoff preserved without quantity changes.",
           flush=True)

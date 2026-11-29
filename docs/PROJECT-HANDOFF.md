@@ -6,7 +6,7 @@
 
 PR #34 于 17:13:22（UTC+8）合入 main，交接基线为 `1e88c24b75474facaa938fa9b5e335f4f4e3e2e5`，隔离工程 CI 通过。 [PR #34](https://github.com/LeonEleven/HaxpowerPlatform/pull/34) · [CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46240117748)
 
-下一正式任务为 **V1-17 专项签核、受控原生期初入账及逐桶对账**。项目负责人已批准 B12、B10-07 补充规则及 V1-17D 规划。V1-17A/B/C 候选拆分待工程评审，各项实施须单独取得授权。实际切换与放行继续逐项追踪 G01–G12、A01–A19。 [B12 与 B10-07 补充规则](DECISIONS.md#13-b12-与-b10-07-补充规则2026-11-29) · [V1-17 需求与规划](V1-17-REQUIREMENTS.md) · [验收清单](V1-ACCEPTANCE-CHECKLIST.md)
+下一正式任务为 **V1-17 专项签核、受控原生期初入账及逐桶对账**。项目负责人已批准 B12、B10-07 补充规则及 V1-17D 规划。V1-17A/B/C 工程拆分已获第四个架构会话批准，各项实施须单独取得授权。实际切换与放行继续逐项追踪 G01–G12、A01–A19。 [B12 与 B10-07 补充规则](DECISIONS.md#13-b12-与-b10-07-补充规则2026-11-29) · [V1-17 需求与规划](V1-17-REQUIREMENTS.md) · [验收清单](V1-ACCEPTANCE-CHECKLIST.md)
 
 ## 项目与开发环境
 
@@ -69,3 +69,7 @@ ChatGPT 与项目负责人澄清业务、分析架构、编写开发任务书。
 2. 阅读 [DECISIONS.md](DECISIONS.md) 和 [生产就绪差距](PRODUCTION-READINESS-GAPS.md) 核对业务批准范围及开放条件。
 3. 阅读 [V1-17 需求与规划](V1-17-REQUIREMENTS.md)、[V1-16 需求及规划](V1-16-REQUIREMENTS.md)、[主数据迁移契约](V1-16B-MASTER-DATA-MIGRATION.md) 和 [期初冻结验证契约](V1-16C-OPENING-INVENTORY.md#服务和-v1-17-契约)，按需查阅 [产品模型](PRODUCT-MODEL.md)、[库存模型](INVENTORY-MODEL.md)、[权限](PERMISSIONS.md) 和 [API 契约](API-CONTRACTS.md)。
 4. 规划任务时阅读 [架构决策](ARCHITECTURE-DECISION-RECORD.md)、[适配边界](ERPNEXT-V1-ADAPTATION-BOUNDARIES.md)、[实施计划](V1-IMPLEMENTATION-PLAN.md)、[开发 Backlog](V1-DEVELOPMENT-BACKLOG.md) 和 [验收清单](V1-ACCEPTANCE-CHECKLIST.md)。需要复核既往用例时查阅 [历史交接](PROJECT-HANDOFF-HISTORY.md)。
+
+## V1-17A 实施交接
+
+2026-11-29（Asia/Shanghai）核对 PR #35 已合入 `4f3aaee62c66312f6e19324c1b8dc5efef60d91f`，审查 CI 46261260421 通过。V1-17A 目标 App 0.20.0，交付后由 ChatGPT 架构审查。V1-17B 在获得独立授权后接入事务内验证和受控原生入账。 [专项签核契约](V1-17A-OPENING-SIGNOFF.md)
