@@ -1,6 +1,6 @@
 # HaxpowerPlatform
 
-HaxpowerPlatform 是面向船舶配件企业的库存管理平台。正式 V1 使用 ERPNext v16 和独立的 `haxpower_v1` Frappe App。V1-01 至 V1-15 已完成工程阶段验收。B01、B03、B10 业务规则已批准。V1-16 拆分提案经文档评审与手动合并后作为规划基线，各工程任务等待实施授权。 [V1-16 需求及规划](docs/V1-16-REQUIREMENTS.md)
+HaxpowerPlatform 是面向船舶配件企业的库存管理平台。正式 V1 使用 ERPNext v16 和独立的 `haxpower_v1` Frappe App。V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收和架构评审并合入 main，App 0.19.0。合成演练已通过旧系统主数据迁移至实盘冻结的准备流程。下一正式任务为 V1-17 专项签核、受控期初入账及逐桶对账，须先确认 B12 期初相关规则与签核机制，再取得独立实施授权。正式员工库存数量 HTTP 写入保持关闭。 [当前交接](docs/PROJECT-HANDOFF.md)
 
 ## 项目目标
 
