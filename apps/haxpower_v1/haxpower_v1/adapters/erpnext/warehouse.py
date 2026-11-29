@@ -69,8 +69,8 @@ def _parent(name, company, *, locked=False):
         return parent
 
 
-def operational_parent(warehouse):
-    return _company(warehouse.company) and _parent(warehouse.native_parent, warehouse.company)
+def operational_parent(warehouse, *, locked=False):
+    return _company(warehouse.company, locked=locked) and _parent(warehouse.native_parent, warehouse.company, locked=locked)
 
 
 def validate_parent(company, parent_name):

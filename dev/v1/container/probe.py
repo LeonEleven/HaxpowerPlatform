@@ -105,6 +105,13 @@ def snapshot():
         table = f"HP V1 Migration {kind}"
         if frappe.db.table_exists(table) and (records := frappe.get_all(table, fields=["*"], order_by="name")):
             migrations[table] = records
+    opening = {}
+    for kind in ("Task", "Version", "File", "Binding"):
+        table = f"HP V1 Opening {kind}"
+        if frappe.db.table_exists(table) and (records := frappe.get_all(
+            table, fields=["name", "checksum", *(["current_version"] if kind == "Task" else [])], order_by="name",
+        )):
+            opening[table] = records
     posted = {table: frappe.get_all(table, fields=["*"], order_by="name") for table in (
         "Stock Entry", "Stock Entry Detail", "Serial and Batch Bundle", "Serial and Batch Entry",
         "Stock Ledger Entry", "Bin", "GL Entry", "Payment Ledger Entry", "Repost Item Valuation",
@@ -113,7 +120,7 @@ def snapshot():
     return {"access": access, "approval": approval, "batch": batch, "operations": operations, "schema": schema, "rows": rows,
             "patches": logs, "catalog": catalog, "sku": sku,
             "warehouse": warehouse, "posted": posted, "inventory": inventory, "corrections": corrections,
-            "reporting": reporting, "formal_catalog": formal_catalog, "migrations": migrations}
+            "reporting": reporting, "formal_catalog": formal_catalog, "migrations": migrations, "opening": opening}
 
 
 def main(action, site):
@@ -135,6 +142,10 @@ def main(action, site):
                 ignore_permissions=True
             )
             frappe.db.commit()
+        elif action in {"opening", "opening-recovered"}:
+            from opening_probe import recovered, run as opening
+
+            recovered() if action == "opening-recovered" else opening(site)
         elif action in {"master-migration-review", "master-migration-scale"}:
             from migration_review_probe import run, scale
 

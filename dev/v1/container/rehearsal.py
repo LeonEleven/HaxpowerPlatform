@@ -235,7 +235,7 @@ def integration():
     verify_catalog_schema(clean)
     verify_sku_schema(clean)
     verify_warehouse_schema(clean)
-    verify_access_schema(clean, role_count=17)
+    verify_access_schema(clean, role_count=22)
     verify_batch_schema(clean)
     verify_stock_schema(clean)
     verify_approval_install(clean)
@@ -254,6 +254,7 @@ def integration():
     inspect("formal-catalog", SITE)
     inspect("master-migration", SITE)
     inspect("master-migration-review", SITE)
+    inspect("opening", SITE)
     inspect("inventory-reporting", SITE)
     inspect("inventory-history-scale", SITE)
     clean_with_stock = inspect("snapshot", SITE)
@@ -288,6 +289,7 @@ def rehearse_upgrade(clean):
                 archive.extractall(path, filter="data")
             baseline = Path(path) / "v1-15/apps/haxpower_v1"
             formal = Path(path) / "v1-16a/apps/haxpower_v1"
+            master = Path(path) / "v1-16b/apps/haxpower_v1"
             deploy_app(fixture=baseline)
             version = run(PYTHON, "-c", "import haxpower_v1; print(haxpower_v1.__version__)", capture=True)
             require(version.strip() == "0.16.0", "expected the merged V1-15 app")
@@ -340,7 +342,24 @@ def rehearse_upgrade(clean):
             record("V1-16A upgraded from merged V1-15; native inventory and domain histories preserved", upgraded)
             formal_state = inspect("snapshot", UPGRADE)
             rehearse_failure(formal, formal_state, lambda failed: require(
-                failed == formal_state, "V1-16B failed migration changed existing catalog or inventory facts"))
+                failed == formal_state, "V1-16B failed migration changed existing catalog or inventory facts"),
+                candidate=master)
+            deploy_app(fixture=master)
+            version = run(PYTHON, "-c", "import haxpower_v1; print(haxpower_v1.__version__)", capture=True)
+            require(version.strip() == "0.18.0", "expected the merged V1-16B app")
+            site_command("migrate", target=UPGRADE)
+            migrated = inspect("snapshot", UPGRADE)
+            roles = migrated["access"]["roles"]
+            new_roles = [role for role in roles if role["name"].startswith("HP V1 Migration ")]
+            require(len(new_roles) == 3 and all(not row["disabled"] and not row["desk_access"] for row in new_roles),
+                    "migration roles missing or unexpectedly elevated")
+            require(dict(migrated, access=dict(migrated["access"], roles=[row for row in roles if row not in new_roles]))
+                    == formal_state, "V1-16B upgrade changed existing catalog, stock or evidence")
+            record("merged V1-16B with preexisting native balances and migration roles", migrated)
+            inspect("master-migration", UPGRADE)
+            master_state = inspect("snapshot", UPGRADE)
+            rehearse_failure(master, master_state, lambda failed: require(
+                failed == master_state, "V1-16C failed migration changed existing catalog, evidence or inventory facts"))
         finally:
             deploy_app()
 
@@ -348,12 +367,12 @@ def rehearse_upgrade(clean):
     site_command("migrate", target=UPGRADE)
     upgraded = inspect("snapshot", UPGRADE)
     roles = upgraded["access"]["roles"]
-    new_roles = [role for role in roles if role["name"].startswith("HP V1 Migration ")]
-    require(len(new_roles) == 3 and all(not row["disabled"] and not row["desk_access"] for row in new_roles),
-            "migration roles missing or unexpectedly elevated")
-    require(dict(upgraded, access=dict(upgraded["access"], roles=[row for row in roles if row not in new_roles]))
-            == formal_state, "V1-16B upgrade changed existing catalog, stock or evidence")
-    record("V1-16B upgraded from merged V1-16A; catalog, native inventory and domain histories preserved", upgraded)
+    opening_roles = [role for role in roles if role["name"].startswith("HP V1 Opening ")]
+    require(len(opening_roles) == 5 and all(not row["disabled"] and not row["desk_access"] for row in opening_roles),
+            "opening roles missing or unexpectedly elevated")
+    require(dict(upgraded, access=dict(upgraded["access"], roles=[row for row in roles if row not in opening_roles]))
+            == master_state, "V1-16C upgrade changed existing catalog, stock or evidence")
+    record("V1-16C upgraded from merged V1-16B; catalog, native inventory and domain histories preserved", upgraded)
     verify_upgraded_workflows(clean)
 
 
@@ -380,7 +399,7 @@ def verify_upgraded_workflows(clean):
     # The extended probe rotates the site's generation. Run it after the
     # restored V1-12 Draft has proved continuity with its original snapshot.
     inspect("inventory-reporting", UPGRADE)
-    inspect("master-migration", UPGRADE)
+    inspect("opening", UPGRADE)
     populated = inspect("snapshot", UPGRADE)
     record("upgraded site with synthetic domain data and warehouse grants", populated)
     repeat_migration(UPGRADE, populated)
@@ -398,6 +417,7 @@ def verify_upgraded_workflows(clean):
 def verify_recovered_stock(clean):
     inspect("inventory-reporting-recovered", UPGRADE)
     inspect("master-migration-recovered", UPGRADE)
+    inspect("opening-recovered", UPGRADE)
     inspect("correction-recovery-finish", UPGRADE)
     inspect("count-recovery-finish", UPGRADE)
     inspect("verify-skus", UPGRADE)

@@ -85,7 +85,7 @@ def _uom_supports(uom, precision):
     )
 
 
-def configured_precision(uom_name: str) -> int:
+def configured_precision(uom_name: str, *, locked=True) -> int:
     from ...catalog.initial_configuration import FORMAL_UNITS
 
     if uom_name != check.text(uom_name, "Stock UOM", 140, required=True):
@@ -94,7 +94,7 @@ def configured_precision(uom_name: str) -> int:
     if type(configured) is not int:
         frappe.throw("SKU quantity precision must match the configured precision of its stock UOM.")
     uom = frappe.db.get_value("UOM", uom_name, ("name", "enabled", "must_be_whole_number"),
-                              as_dict=True, for_update=True)
+                              as_dict=True, for_update=locked)
     if not _uom_supports(uom, configured) or uom.name != uom_name:
         frappe.throw("The stock UOM is missing, disabled, or incompatible with the quantity precision.")
     if uom_name in FORMAL_UNITS and (configured != 0 or not uom.must_be_whole_number):

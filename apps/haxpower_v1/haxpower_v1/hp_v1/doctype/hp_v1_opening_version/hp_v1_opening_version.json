@@ -1,0 +1,30 @@
+{
+  "doctype": "DocType",
+  "name": "HP V1 Opening Version",
+  "module": "HP V1",
+  "engine": "InnoDB",
+  "field_order": [
+    "task_id",
+    "checksum",
+    "evidence"
+  ],
+  "fields": [
+    {
+      "fieldname": "task_id",
+      "fieldtype": "Data",
+      "label": "Task Id"
+    },
+    {
+      "fieldname": "checksum",
+      "fieldtype": "Data",
+      "label": "Checksum"
+    },
+    {
+      "fieldname": "evidence",
+      "fieldtype": "Long Text",
+      "label": "Evidence"
+    }
+  ],
+  "permissions": [],
+  "allow_rename": 0
+}

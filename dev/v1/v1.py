@@ -30,6 +30,7 @@ LOCK = HERE / "versions.lock.json"
 UPGRADE_BASELINES = {
     "v1-15": "b3cf05a06372be9e5e47653d243d250033d00f58",
     "v1-16a": "f3b43cf522b86fe22dfd4b0012c39005396d36ff",
+    "v1-16b": "342dc09fcaaddad8116ba2a8cd106ed2210a469f",
 }
 TOOLS = HERE / "container"
 OWNER = "org.haxpower.v1.checkout"

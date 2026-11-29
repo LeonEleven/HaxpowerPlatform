@@ -18,6 +18,7 @@ class Area(StrEnum):
     EXPORTS = "exports"
     ATTACHMENTS = "attachments"
     MIGRATION = "migration"
+    OPENING = "opening"
 
 
 def directory(area=Area.EXPORTS):
