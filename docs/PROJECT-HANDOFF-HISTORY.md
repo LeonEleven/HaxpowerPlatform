@@ -1,6 +1,6 @@
 # HaxpowerPlatform 历史交接与工程证据
 
-本档案保留各阶段当时记录的验收范围、故障与恢复、PR、CI 和未决事项。文中的 Draft、待确认、等待 CI、下一任务及 main 均指各记录当时的状态。当前合并状态、决策和后续任务见 [项目交接](PROJECT-HANDOFF.md)；PR #28 最终复审见 [V1-15 最终架构评审](PROJECT-HANDOFF.md#v1-15-最终架构评审)。
+本档案保留各阶段当时记录的验收范围、故障与恢复、PR、CI 和未决事项。文中的 Draft、待确认、等待 CI、下一任务及 main 均指各记录当时的状态。当前合并状态、决策和后续任务见 [项目交接](PROJECT-HANDOFF.md)。
 
 ## 4. 历史技术验证
 
@@ -217,3 +217,87 @@ B02 岗位、B11 生产备份和 B12 正式估值待审。G04/G07/G08 保留生�
 证据随 [Draft PR #28](https://github.com/LeonEleven/HaxpowerPlatform/pull/28) 的
 [工程检查](https://github.com/LeonEleven/HaxpowerPlatform/pull/28/checks) 核对。审查及负责人
 合并后，下一任务为 V1-16 期初文件预览和清洗。
+
+## V1-15 最终架构评审
+
+ChatGPT 对 PR #28 进行了两轮架构评审，依据 GitHub 实际源码与 CI 日志，未独立运行本地环境测试。初次完整 CI 通过后，首轮审查发现 P1 权限问题：仅有 `INVENTORY_READ` 的员工可能通过库存摘要、动态技术属性搜索或 Excel 导出取得受 `PRODUCT_READ` 限制的字段。Codex 在原分支和原 PR 修复，最终复审提交为 [`3a9f6ec1b0f902d6a87cfbedcfcb77de2e74bd87`](https://github.com/LeonEleven/HaxpowerPlatform/commit/3a9f6ec1b0f902d6a87cfbedcfcb77de2e74bd87)。
+
+- 产品与库存读取独立授权。仅有库存读取权时，摘要与搜索限于基础 SKU 字段和授权库存。完整技术属性及技术筛选要求 `PRODUCT_READ`，双权限用户保留完整 AND 搜索。
+- Excel 记录实际字段及查询对技术字段的依赖。撤销 `PRODUCT_READ` 后，含技术字段或依赖技术筛选的旧文件拒绝状态查询与下载。合法且仅依赖库存授权的文件仍按其现有权限检查。无法证明字段授权的旧记录须重新生成。
+- 最终完整 CI 通过。真实 Cookie HTTP 验证字段隔离、AND 搜索、Excel 字段来源、撤权与完整性，空站、升级站、恢复站各通过 48 项 Frappe 测试。ChatGPT 建议项目负责人手动合并，工程证据限于隔离环境，生产放行仍按验收清单签核。 [最终完整 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/45931880342) · [隔离验证入口](../dev/v1/README.md#v1-15-目录库存读取与导出验证)
+
+## PR #29–#33 阶段快照原文
+
+**2026-11-29（Asia/Shanghai）V1-16C PR #33 架构审查补充。** 基线为 `37a29a0d34fa0c77cfa2a93c3397e3a7383b0a9e`，App 保持 0.19.0。隔离站复现普通明盘旧编码泄漏及无运输证据的排除。补充实际字段分类和撤权重验、排除行实物证据、带版本的盘点工作簿、确定与疑似重复处理、明盘差异及封存历史投影。复验证据随原 Draft PR 更新。 [Draft PR #33](https://github.com/LeonEleven/HaxpowerPlatform/pull/33) · [审查基线 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46223446388) · [期初库存契约](V1-16C-OPENING-INVENTORY.md)
+
+**2026-11-29（Asia/Shanghai）V1-16C 实施基线。** PR #32 于 2026-11-28 23:52:19 手动合并，`origin/main` 为 `342dc09fcaaddad8116ba2a8cd106ed2210a469f`，App 0.18.0。最终复审提交 `4223604edfb7c7325b2e95abd2fb6e36cb9907f2` 修复六项问题，包括人工字段变更保护、跨任务目标竞争、执行期源证据重验、历史状态审核、旧式编码兼容及完整来源缺失范围。最终 CI 46153192714 通过。规模演练含首次 260 规格／548 SKU，重放身份一致，第二版 261 规格／550 SKU。三轮审核后阻断均为零，既有库存和业务历史一致。 [已合并 PR #32](https://github.com/LeonEleven/HaxpowerPlatform/pull/32) · [V1-16B 最终 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46153192714)
+
+**2026-11-29（Asia/Shanghai）V1-16C 工程交付。** App 0.19.0 提供期初旧库存适配、来源映射、明盘与盲盘、差异及不可变冻结。工程数据仅使用合成记录。下一阶段 V1-17 须独立授权并确认 B12。正式员工库存数量 HTTP 写入保持关闭。 [Draft PR #33](https://github.com/LeonEleven/HaxpowerPlatform/pull/33) · [期初库存契约](V1-16C-OPENING-INVENTORY.md)
+
+**2026-11-28（Asia/Shanghai）V1-16B PR #32 架构复审补充。** 基线为 `dad47fa405a35428f2d12b33a000f89ea647a86d`，App 保持 0.18.0。隔离站复现字段基线吸收、跨任务 SKU 冲突、源文件完整性和空状态问题。补充字段级审核锚点、执行期目标键和证据复查、旧代码结构、显式状态及完整范围缺失报告。业务规模合成导入和完整工程证据见同一 Draft PR。 [Draft PR #32](https://github.com/LeonEleven/HaxpowerPlatform/pull/32) · [审查基线 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46135401454) · [迁移契约](V1-16B-MASTER-DATA-MIGRATION.md)
+
+**2026-11-28（Asia/Shanghai）V1-16B 实施基线。** V1-16A PR #31 于 17:23:42 由项目负责人合并，`origin/main` 为 `f3b43cf522b86fe22dfd4b0012c39005396d36ff`。最终复审提交为 `c059b31dbae5e41df5e10324760e1ba13e89d93b`，App 0.17.0。P1-01 修复 SKU LEGACY 原文被默认清理的问题，采用可逆存储并兼容既有记录。P2-01 修正产品模型章节编号及引用。最终工程 CI 46107165107 已通过。V1-16B App 0.18.0 的工作簿、主数据审核与受控导入见迁移契约，工程证据见任务 Draft PR。V1-16C 后续须另行授权。 [PR #31](https://github.com/LeonEleven/HaxpowerPlatform/pull/31) · [V1-16A 最终 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46107165107) · [V1-16B Draft PR #32](https://github.com/LeonEleven/HaxpowerPlatform/pull/32) · [V1-16B 契约](V1-16B-MASTER-DATA-MIGRATION.md)
+
+**2026-11-28（Asia/Shanghai）V1-16A。** PR #30 于 09:54 手动合并，实施基线为 `2794a4556bd45bada286d25d2cb9e7e365eb8f57`。V1-16A 在 `feature/v1-16a-formal-master-data` 交付 App 0.17.0，工程运行结果以任务 PR 为准。架构评审与手动合并完成后，后续工程任务为 V1-16B 主数据迁移与审核，须单独授权。正式员工库存数量 HTTP 写入保持关闭。 [PR #30](https://github.com/LeonEleven/HaxpowerPlatform/pull/30) · [V1-16A Draft PR #31](https://github.com/LeonEleven/HaxpowerPlatform/pull/31)
+
+**2026-11-27（Asia/Shanghai）核对。** V1-01 至 V1-15 已完成工程阶段验收及 ChatGPT 架构评审，PR #14–#28 均已合入 main。LeonEleven 于 15:44 手动合并 [V1-15 PR #28](https://github.com/LeonEleven/HaxpowerPlatform/pull/28)。核对时的 `origin/main` 为 [`b3cf05a06372be9e5e47653d243d250033d00f58`](https://github.com/LeonEleven/HaxpowerPlatform/commit/b3cf05a06372be9e5e47653d243d250033d00f58)，已合入的 App 版本为 0.16.0。正式员工库存数量写入 HTTP 入口继续关闭，开放须完成发布验收并取得明确授权。
+
+**2026-11-28（Asia/Shanghai）核对。** [PR #29](https://github.com/LeonEleven/HaxpowerPlatform/pull/29) 已于 2026-11-27 16:29 手动合并，远端 main 为 [`1ed9e04a96a8ead29e6a17bc71e7affb97235306`](https://github.com/LeonEleven/HaxpowerPlatform/commit/1ed9e04a96a8ead29e6a17bc71e7affb97235306)。项目负责人已批准 B01、B03 和 B10 共 33 项业务规则。下一步为架构评审本次文档 PR，由项目负责人手动合并。拆分提案经合并成为规划基线后，从 V1-16A 正式主数据规则完善开始编写任务书并取得实施授权。V1-16A/B/C 全程不改变库存数量，V1-17 专项签核后执行正式原生入账与逐桶核对。 [项目决策](DECISIONS.md#12-b01-b03-b10-正式业务规则) · [V1-16 需求及规划](V1-16-REQUIREMENTS.md) · [开发 Backlog](V1-DEVELOPMENT-BACKLOG.md#v1-16-拆分规划)
+
+**2026-11-28（Asia/Shanghai）PR #31 复审补充。** SKU LEGACY 采用版本化转义存储并保留旧记录事实，修复产品模型章节编号。复现、升级与授权检索证据见原 PR。 [PR #31 验收证据](https://github.com/LeonEleven/HaxpowerPlatform/pull/31) · [正式建档](PRODUCT-MODEL.md#16-v1-16a-正式建档)
+
+## 第三个架构会话交付与工程证据
+
+**2026-11-29（Asia/Shanghai）归档。** 项目负责人 LeonEleven 手动合并 PR #30–#33。以下最终 CI 均已完成并通过，运行的 head SHA 与最终审查提交一致。审查结论来自第三个 ChatGPT 架构会话，工程结果来自 PR 和 Actions。该阶段完成了从旧系统主数据到实盘冻结的业务规模合成演练。正式生产迁移与上线仍按发布清单独立验收。 [发布验收清单](V1-ACCEPTANCE-CHECKLIST.md)
+
+| PR | 最终审查提交 | 最终 CI | 合并时间（Asia/Shanghai） | 合并提交 |
+| --- | --- | --- | --- | --- |
+| [#30 业务决策与拆分](https://github.com/LeonEleven/HaxpowerPlatform/pull/30) | `403dbb0bf1bad8d429bc26ad285a41d4c95f425c` | [46034497510](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46034497510) | 2026-11-28 09:54:28 | `2794a4556bd45bada286d25d2cb9e7e365eb8f57` |
+| [#31 V1-16A](https://github.com/LeonEleven/HaxpowerPlatform/pull/31) | `c059b31dbae5e41df5e10324760e1ba13e89d93b` | [46107165107](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46107165107) | 2026-11-28 17:23:42 | `f3b43cf522b86fe22dfd4b0012c39005396d36ff` |
+| [#32 V1-16B](https://github.com/LeonEleven/HaxpowerPlatform/pull/32) | `4223604edfb7c7325b2e95abd2fb6e36cb9907f2` | [46153192714](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46153192714) | 2026-11-28 23:52:19 | `342dc09fcaaddad8116ba2a8cd106ed2210a469f` |
+| [#33 V1-16C](https://github.com/LeonEleven/HaxpowerPlatform/pull/33) | `56bc1e3ad5c8596cb097497129b26626ed57acd7` | [46234564390](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46234564390) | 2026-11-29 15:46:35 | `9f4efa80bf5d0e54fadfc41ad3e27955e5e648bc` |
+
+### PR #30 业务决策持久化
+
+审查通过，无补充修复要求。持久化 B01 产品主数据 15 项、B03 历史及正式批次 8 项和 B10 期初迁移与演示数据 10 项，共 33 项批准规则。V1-16 正式拆分为 V1-16A/B/C，保留 V1-17 至 V1-22 原编号。A/B/C 不产生库存数量事实，V1-17 负责专项签核、原生期初入账及逐桶对账。 [正式业务规则](DECISIONS.md#12-b01-b03-b10-正式业务规则) · [首批配置与迁移](V1-16-PRODUCT-CONFIGURATION-AND-MIGRATION.md)
+
+### PR #31 V1-16A 正式主数据
+
+App 0.17.0 交付并发安全的规格和 SKU 自动编号、稳定的独立原生 Item 标识、规格级库存单位约束、产品与参数维护分权、历史标识无损保存与授权搜索。首批配置含 13 类、23 属性、90 条模板关联及无品牌和未知品牌两个业务身份。PC/SET 使用整数精度，单行上限 100,000。`b03-formal-1` 兼容候选策略的历史批次映射。
+
+- P1-01 修复 Frappe HTML 清理改变 SKU LEGACY 原文的问题，复验可逆存储、既有记录读取和授权搜索。
+- P2-01 修复产品模型重复章节编号和对应引用。
+
+最终 CI 空站、带原生库存升级站及恢复站各通过 50 项 Frappe 回归，核对原生库存及历史证据。旧维护角色需人工重新授权。已有非正式编码工程规格及单位冲突依正式升级规则处置，历史库存身份保留。 [正式建档与升级边界](PRODUCT-MODEL.md#16-v1-16a-正式建档)
+
+### PR #32 V1-16B 主数据迁移与审核
+
+App 0.18.0 交付旧系统四表适配和标准 Excel、私有文件和类型化原始证据、持久来源身份、字段与属性值集合比较基线、受控审核建档及幂等执行，区分完整来源快照和部分增量。
+
+- P1-01 修复连续增量的比较基线吸收人工修改。
+- P1-02 在目录事务锁内重验跨任务 SKU 与目录业务身份冲突。
+- P1-03 在批准及分组执行时重验原始文件和封存证据。
+- P1-04 历史状态须显式审核，避免未经审核采用启用默认值。
+- P2-01 适配实际旧式连续编码，歧义进入审核。
+- P2-02 对完整来源快照的缺失记录生成审核提示。
+
+首次合成导入为 260 规格、548 SKU、2,080 条技术属性记录。原样重放不重复建档。第二版增量达到 261 规格、550 SKU、2,086 条技术属性记录及 550 个独立原生 Item，库存数量事实不变。最终 CI 在空站、升级站、恢复站各通过 50 项 Frappe 回归，并复验恢复后续跑。 [主数据迁移契约](V1-16B-MASTER-DATA-MIGRATION.md)
+
+### PR #33 V1-16C 期初库存准备
+
+App 0.19.0 交付剩余四张旧库存表适配、仓库库位及 SKU 映射、B03 清洗和归并审核、明盲盘分权投影、`haxpower-opening-count-2` 模板、稳定盘点行键与发现键、独立实物排除处置、精确 Decimal 和差异核对、追加版本、不可变冻结及只读 `verify_frozen`。私有原件和冻结证据可在恢复站复验。
+
+- P1-01 修复普通明盘暴露历史标识及文件撤权问题。
+- P1-02 分离旧参考排除与实际实物覆盖的处置证据。
+- P2-01 增加重复实盘识别及过期模板保护。
+- P2-02 补充带旧参考明盘专项，验证已审和冻结历史报告使用封存投影。
+
+ChatGPT 于 2026-11-29 完成复审。四项问题全部解决，未发现新增合并阻断，建议项目负责人手动合并。最终 CI 空站、升级站及恢复站各通过 50 项 Frappe 回归，恢复站重新验证 4 份冻结清单及其私有附件。
+
+最终规模复验使用 261 规格、550 SKU、3 仓、7 库位及 1,000 条合成来源记录。249 条来源异常提示全部处置，实物排除和最终阻断均为 0。冻结 1,000 桶，含 44 个明确实盘零桶，端到端 101.59 秒。原生库存及既有业务事实逐项一致。 [期初库存契约](V1-16C-OPENING-INVENTORY.md)
+
+### 旧系统资料与迁移背景
+
+项目负责人曾提供旧系统 Excel、数据库导出表、README 和编辑界面截图作为架构分析输入。旧库存与流水曾被直接修改数据库。正式迁移保留只读旧系统和历史流水，无需修复全部旧流水。已批准的全新编码、历史标识、提前建档、旧账参考、实盘切换、明盲盘和演示数据边界见正式迁移文档。旧数据结构及字段以 V1-16B/C 契约为准。未确认的旧状态代码和 `product_no` 批次语义仍须用可靠来源核实。
+
+原始旧系统资料不得加入 Git、CI 或测试夹具。开发与演示使用合成或经明确批准的非敏感派生数据，本地演示站与自动化测试站隔离。本阶段文档归档依据仓库及 GitHub 证据。 [配置和迁移](V1-16-PRODUCT-CONFIGURATION-AND-MIGRATION.md) · [主数据字段](V1-16B-MASTER-DATA-MIGRATION.md) · [库存字段](V1-16C-OPENING-INVENTORY.md)
