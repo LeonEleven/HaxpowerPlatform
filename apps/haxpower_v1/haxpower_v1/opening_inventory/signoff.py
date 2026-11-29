@@ -247,7 +247,8 @@ def approve_t0(company, request_id, references, t0, *, approval_reference, movem
         for label, entry in mappings.items():
             f.require(isinstance(entry, dict) and set(entry) == {"user", "evidence"},
                       "OPENING_PREPARER_CONFIRMATION_SCOPE")
-            identities[task][review.reason(label)] = dict(
+            review.reason(label)
+            identities[task][label] = dict(
                 user=review.reason(entry["user"]), evidence=review.reason(entry["evidence"]),
             )
     payload = [refs, _stamp(dt), approval_reference, movement_control, _stamp(hold), identities]
@@ -318,6 +319,9 @@ def _assess(company, approval_id, *, now):
     cfg, errors = _configuration(company, t0, skus)
     result["configuration"] = {"status": "BLOCKED", "codes": errors} if errors else {"status": "VERIFIED"}
     if baseline is not None and preparers is not None and not errors:
+        if any(approved["confirmations"].values()):
+            # The account that resolves physical labels contributes substantive evidence.
+            preparers["identity_confirmation"] = [[approved["actor"], approval_id, approved["at"]]]
         return result, dict(
             company=company, t0_approval=approval_id, t0_approval_digest=approval_digest, t0=approved["t0"],
             references=approved["references"], preparers=sorted({row[0] for rows in preparers.values() for row in rows}),

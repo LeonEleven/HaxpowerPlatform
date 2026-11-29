@@ -207,7 +207,8 @@ def run(site, company, actors, verified, *, scale=False):
     require(signoff.create_plan(company, request, approved["id"]) == plan, "plan replay changed")
     denied(f.Error, lambda: signoff.create_plan(company, _id(), approved["id"]), "OPENING_COMPANY_PLAN_EXISTS")
     data = stored["evidence"]
-    require(actors["counter"] in data["preparers"] and actors["signer"] not in data["preparers"],
+    require(actors["counter"] in data["preparers"] and actors["authority"] in data["preparers"]
+            and actors["signer"] not in data["preparers"],
             "workbook identity or authenticated preparer evidence missing")
     require(not any(data["buckets"][bucket]["total"] == "0"
                     for group in data["groups"].values() for bucket in group["buckets"]),

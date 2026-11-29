@@ -285,6 +285,8 @@ def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only
         rows = _all(service.count_view, state)
         require(all(row["actual"] is None for row in rows.values()), "old reference was copied into physical counts")
         entries = _count_rows(rows)
+        if with_signoff and not scale:
+            entries[0]["counter"] = " Synthetic physical counter "
         if not scale:
             sample = entries[0]
             for qty, code in (("-1", "STOCK_QUANTITY_SIGN"), ("100001", "STOCK_QUANTITY_LIMIT"),
