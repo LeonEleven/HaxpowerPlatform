@@ -152,3 +152,5 @@ Migration Operate、Migration Review 和 Migration Execute 独立授予，均须
 ## V1-17A 正式期初专项能力
 
 新增 Opening Signoff、Opening Execute、Opening Exception Authorize 和 Opening T0 Approve，要求明确 Company ALL，零默认分配。System Maintain 确认站点配置还需独立站点授权。 [专项签核契约](V1-17A-OPENING-SIGNOFF.md)
+
+仅具 Opening Signoff 和 Company ALL 的独立签核人可分页审阅封存库存桶、差异、覆盖、在途及分组。每页重验当前授权。Product Read 单独控制技术字段和补充产品身份，原始工作簿及私有附件按原访问规则授权。签核审阅限可信后端。 [独立签核审阅](V1-17A-OPENING-SIGNOFF.md#独立签核审阅)

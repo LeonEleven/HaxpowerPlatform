@@ -10,7 +10,7 @@ from ..access import policy
 from ..inventory.guard import lock_stock_writes
 from ..inventory.operations.transaction import connection
 from ..migration.formats import digest
-from . import company_evidence as evidence, configuration, formats as f, review, service, store
+from . import company_evidence as evidence, configuration, formats as f, plan_review, review, service, store
 
 CONTROL = "HP V1 Opening Control"
 DECISION = "HP V1 Opening Decision"
@@ -408,6 +408,37 @@ def inspect_plan(company, identity, checksum):
                     location_count=len(data["positions"]), preparer_count=len(data["preparers"]),
                     actor_is_preparer=policy.active_actor() in data["preparers"],
                     bucket_count=len(data["buckets"]), group_ids=sorted(data["groups"]))
+
+
+
+def review_plan(company, identity, checksum, *, category, offset=0, limit=50):
+    """Read an exact current or historical plan without preparing or changing it."""
+    with _read(OP.OPENING_SIGNOFF, _company(company)):
+        plan_review.validate_page(category, offset, limit)
+        identity = policy._record_id(identity)
+        if not frappe.db.exists(PLAN, {"name": identity, "subject": _subject(company)}):
+            policy.deny()
+        plan, actual = _sealed(PLAN, identity, company)
+        f.require(actual == checksum, "OPENING_PLAN_DIGEST_CHANGED")
+        control = _control(company)
+        current = bool(control and control.active_plan == identity)
+        if current:
+            state = control.state
+        else:
+            terminal = frappe.db.get_values(
+                DECISION, {"subject": _subject(company), "reference": identity, "kind": ("in", sorted(TERMINAL))},
+                ("name", "kind"), for_update=True,
+            )
+            f.require(len(terminal) == 1, DAMAGE)
+            event, _ = _sealed(DECISION, terminal[0][0], company, terminal[0][1])
+            f.require(event["plan"] == identity and event["version"] == plan["version"]
+                      and event["digest"] == actual, DAMAGE)
+            state = event["kind"]
+        product_read = OP.PRODUCT_READ in policy.granted_operations(locked=True)
+        data = plan_review.page(plan, category, offset, limit, product_read=product_read)
+        return dict(data, company=company, id=identity, version=plan["version"], digest=actual,
+                    current=current, state=state, category=category, t0=plan["evidence"]["t0"],
+                    group_rule=plan["evidence"]["group_rule"])
 
 
 def _related(kind, identity):

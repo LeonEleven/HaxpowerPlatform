@@ -264,38 +264,173 @@ def handoff(company, dataset, locations, actors, tables, *, site=None):
     require(owned["remaining"] == "5", "verified transportation fixture was not established")
     before = snapshot()
 
-    _as(actors, "operator")
-    task = service.create(_id(), company, [first], "BLIND", dataset=dataset, source_company="DEMO")
-    task = _step(service.ingest_legacy, task, [("transport.xlsx", _source_book(dict(tables, **{f.STOCK: [source]})))])
-    _as(actors, "reviewer")
-    key, = service.inspect_sources(task["task"])["entries"]
-    task = _step(service.review_sources, task, {key: dict(action="TRANSIT", reason=NOTE)}, batch_field_reason=NOTE)
-    _as(actors, "operator")
-    task = _step(service.start_count, task, NOTE)
-    _as(actors, "counter")
-    task = _step(service.submit, task, {first: NOTE})
-    _as(actors, "reviewer")
-    approve = lambda version: _step(service.approve, version, rows={}, buckets={}, scope_reason=NOTE,
-                                    transit={"state": "EXCLUDED_WITH_HANDOFF", "reason": NOTE})
-    denied(f.Error, lambda: approve(task), "OPENING_PHYSICAL_DISPOSITION_REQUIRED")
-    proof = dict(outcome="HANDOFF", transfer=owned["document_id"], line=owned["line_id"], batch_type="BATCH",
-                 batch_no=source["product_no"], quantity="5", custodian="Synthetic receiving custodian",
-                 reference="Synthetic handoff receipt", evidence="Reconciled dispatch and outstanding receipt in the verified transfer")
-    task = _step(service.review_exclusions, task, {key: dict(proof, line=_id())})
-    denied(f.Error, lambda: approve(task), "OPENING_TRANSIT_UNVERIFIED")
-    task = _step(service.review_exclusions, task, {key: proof})
-    approved = approve(task)
-    _as(actors, "freezer")
-    frozen = _step(service.freeze, approved)
-    result = service.verify_frozen(task["task"], frozen["id"])
-    require(result["status"] == "VALID" and result["manifest"]["review"]["handoffs"] == [key]
-            and result["coverage"]["company_readiness"] == "NOT_EVALUATED"
-            and result["coverage"]["handoff_count"] == 1 and not result["manifest"]["review"]["groups"],
-            "handoff was not kept separate from physical readiness")
+    def freeze_handoff(source):
+        _as(actors, "operator")
+        task = service.create(_id(), company, [first], "BLIND", dataset=dataset, source_company="DEMO")
+        task = _step(service.ingest_legacy, task, [("transport.xlsx", _source_book(dict(tables, **{f.STOCK: [source]})))])
+        _as(actors, "reviewer")
+        key, = service.inspect_sources(task["task"])["entries"]
+        task = _step(service.review_sources, task, {key: dict(action="TRANSIT", reason=NOTE)}, batch_field_reason=NOTE)
+        _as(actors, "operator")
+        task = _step(service.start_count, task, NOTE)
+        _as(actors, "counter")
+        task = _step(service.submit, task, {first: NOTE})
+        _as(actors, "reviewer")
+        approve = lambda version: _step(service.approve, version, rows={}, buckets={}, scope_reason=NOTE,
+                                        transit={"state": "EXCLUDED_WITH_HANDOFF", "reason": NOTE})
+        denied(f.Error, lambda: approve(task), "OPENING_PHYSICAL_DISPOSITION_REQUIRED")
+        proof = dict(outcome="HANDOFF", transfer=owned["document_id"], line=owned["line_id"], batch_type="BATCH",
+                     batch_no=source["product_no"], quantity="5", custodian="Synthetic receiving custodian",
+                     reference="Synthetic handoff receipt", evidence="Reconciled dispatch and outstanding receipt in the verified transfer")
+        task = _step(service.review_exclusions, task, {key: dict(proof, line=_id())})
+        denied(f.Error, lambda: approve(task), "OPENING_TRANSIT_UNVERIFIED")
+        task = _step(service.review_exclusions, task, {key: proof})
+        approved = approve(task)
+        _as(actors, "freezer")
+        frozen = _step(service.freeze, approved)
+        result = service.verify_frozen(task["task"], frozen["id"])
+        require(result["status"] == "VALID" and result["manifest"]["review"]["handoffs"] == [key]
+                and result["coverage"]["company_readiness"] == "NOT_EVALUATED"
+                and result["coverage"]["handoff_count"] == 1 and not result["manifest"]["review"]["groups"],
+                "handoff was not kept separate from physical readiness")
+        return result
+
+    result = freeze_handoff(source)
     _stock_equal(before)
     if site:
         from opening_signoff_probe import verify_handoff
 
-        verify_handoff(company, locations, first, actors, result)
+        missing = freeze_handoff(dict(source, id=None))
+        verify_handoff(company, locations, first, actors, result, missing)
+        _stock_equal(before)
     print("V1-16C review: unsupported TRANSIT rejected and verified native handoff preserved without quantity changes.",
           flush=True)
+
+
+def _freeze_sources(company, dataset, scope, actors, book, dispositions, *, discovery=None):
+    """Prepare, audit and freeze the supplied workbook through the regular services."""
+    _as(actors, "operator")
+    state = service.create(_id(), company, sorted(scope), "BLIND", dataset=dataset, source_company="DEMO")
+    state = _step(service.ingest_legacy, state, [("company-review.xlsx", book)])
+    _as(actors, "reviewer")
+    candidates = _all(service.inspect_sources, state)
+    assigned = {}
+    for (key, candidate), (action, _) in zip(sorted(candidates.items()), dispositions, strict=True):
+        decision = dict(action=action, reason=NOTE)
+        if action == "INCLUDE":
+            decision.update(acknowledge=candidate["issues"], batch=candidate["batch"], reference=True)
+        assigned[key] = decision
+    state = _step(service.review_sources, state, assigned, batch_field_reason=NOTE)
+    _as(actors, "operator")
+    state = _step(service.start_count, state, NOTE)
+    _as(actors, "counter")
+    entries = [dict(row, actual="3") for row in _count_rows(_all(service.count_view, state))]
+    if discovery:
+        entries.append(dict(discovery, discovery_key=_id()))
+    if entries:
+        state = _step(service.upload_count, state, "physical.xlsx", _count_book(state, "BLIND", entries))
+    counted = _all(service.count_view, state)
+    state = _step(service.submit, state, {location: NOTE for location in scope})
+    _as(actors, "reviewer")
+    physical = {}
+    for key, (_, outcome) in zip(sorted(candidates), dispositions, strict=True):
+        if outcome:
+            physical[key] = dict(outcome, evidence=NOTE)
+            if outcome["outcome"] == "COVERED":
+                physical[key]["row"], = counted
+    if physical:
+        state = _step(service.review_exclusions, state, physical)
+    approved = _step(service.approve, state, rows={}, buckets=_review_choices(_all(service.inspect_review, state)),
+                     scope_reason=NOTE, transit=NONE)
+    _as(actors, "freezer")
+    frozen = _step(service.freeze, approved)
+    verified = service.verify_frozen(frozen["task"], frozen["id"])
+    require(verified["status"] == "VALID", "source disposition fixture was not accepted by V1-16C")
+    return verified
+
+
+def company_dispositions(company, dataset, locations, actors, tables):
+    from datetime import timedelta
+
+    from opening_signoff_probe import _freeze_empty, _now, _ref, _stock_snapshot
+    from haxpower_v1.opening_inventory import signoff
+
+    local, remote = locations["L2"], locations["L7"]
+    source = next(row for row in tables[f.STOCK] if row["wh_area_id"] == "L2" and row["warehouse_id"] == "W1")
+    other = next(row for row in tables[f.STOCK] if row["wh_area_id"] == "L7" and row["warehouse_id"] == "W3")
+    source = dict(source, id=None, product_no="Company physical fixture")
+    outside = dict(other, id=None, product_no="Company outside fixture")
+    rest = set(locations.values()) - {local}
+    observed = {"observer": "Synthetic field observer", "observed_at": WHEN}
+    absent = dict(observed, outcome="ABSENT", location=local)
+    external = dict(observed, outcome="OUTSIDE", location=remote)
+    covered = {"outcome": "COVERED"}
+
+    def book(*rows):
+        return _source_book(dict(tables, **{f.STOCK: list(rows)}))
+
+    def discovery(row, location):
+        from haxpower_v1.opening_inventory.targets import Targets
+        from haxpower_v1.catalog.sku_persistence import SKU
+
+        sku, _ = Targets(company, {}).source_sku(dataset + "/DEMO", row["material_id"])
+        return dict(sku_code=frappe.db.get_value(SKU, sku, "code"), location_id=location, batch_type="BATCH",
+                    batch_no=row["product_no"], unit=row["unit"], actual="3",
+                    counted_at=WHEN, counter="Synthetic physical counter")
+
+    def freeze(scope, payload, *decisions, count=None):
+        return _freeze_sources(company, dataset, scope, actors, payload, decisions, discovery=count)
+
+    before = _stock_snapshot()
+    empty = _ref(_freeze_empty(company, rest, actors))
+    missing_book = book(outside)
+    missing_outside = freeze({local}, missing_book, ("OUT_OF_SCOPE", external))
+    missing_covered = freeze(rest, missing_book, ("INVALID_SOURCE", covered), count=discovery(outside, remote))
+    unrelated = freeze(rest, book(dict(outside, comments="Different workbook")), ("INVALID_SOURCE", covered),
+                       count=discovery(outside, remote))
+    duplicate = freeze({local}, book(source, dict(source, comments="Second physical claim")),
+                       ("INVALID_SOURCE", covered), ("INVALID_SOURCE", covered), count=discovery(source, local))
+    missing_absent = freeze({local}, book(source), ("INVALID_SOURCE", absent))
+    valid = dict(outside, id="COMPANY-OUTSIDE")
+    valid_outside = freeze({local}, book(valid), ("OUT_OF_SCOPE", external))
+    counted_elsewhere = freeze(rest, book(dict(valid, comments="Independent export")), ("INCLUDE", None))
+
+    def approve(*manifests, other_refs=()):
+        refs = list(other_refs)
+        confirmations = {}
+        for checked in manifests:
+            manifest = checked["manifest"]
+            task = manifest["task"]
+            refs.append(dict(task=task, version=manifest["id"], digest=checked["digest"]))
+            labels = {line["counter"] for line in manifest["counts"].values() if line["actual"] is not None}
+            labels.update(row["observer"] for row in manifest["review"]["source_coverage"].values() if "observer" in row)
+            confirmations[task] = {label: dict(user=actors["counter"], evidence=NOTE) for label in labels}
+        _as(actors, "authority")
+        result = signoff.approve_t0(
+            company, _id(), refs, (_now() + timedelta(minutes=20)).isoformat(), approval_reference=NOTE,
+            movement_control=NOTE, held_since=WHEN, confirmations=confirmations,
+        )
+        _as(actors, "signer")
+        return result["id"]
+
+    for manifest, code in ((missing_outside, "OPENING_COMPANY_OUTSIDE_UNVERIFIED"),
+                           (duplicate, "OPENING_COMPANY_DUPLICATE_PHYSICAL_CLAIM")):
+        approved = approve(manifest, other_refs=[empty])
+        require(signoff.readiness(company, approved)["dimensions"]["exclusions"]["code"] == code,
+                "missing legacy ID bypassed company disposition checks")
+        denied(f.Error, lambda: signoff.create_plan(company, _id(), approved), code)
+
+    approved = approve(missing_outside, unrelated)
+    denied(f.Error, lambda: signoff.create_plan(company, _id(), approved), "OPENING_COMPANY_OUTSIDE_UNVERIFIED")
+
+    for manifests, refs in (((missing_absent,), [empty]), ((missing_outside, missing_covered), []),
+                            ((valid_outside, counted_elsewhere), [])):
+        approved = approve(*manifests, other_refs=refs)
+        plan = signoff.create_plan(company, _id(), approved)
+        require(signoff.readiness(company, approved)["dimensions"]["exclusions"]["status"] == "VERIFIED",
+                "reviewed company disposition was rejected")
+        signoff.revoke(company, _id(), plan["id"], plan["digest"], NOTE)
+
+    require(_stock_snapshot() == before, "company disposition approval or rejection changed inventory facts")
+    print("P1-01 real freezes: uncovered OUTSIDE and duplicate COVERED blocked; missing-ID ABSENT, exact workbook "
+          "OUTSIDE/COVERED and legacy-ID OUTSIDE accepted. Native and domain stock unchanged.", flush=True)

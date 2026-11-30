@@ -228,41 +228,70 @@ def exclusions_and_handoffs(data, locations, buckets):
     claimed_rows = set()
     for task in data:
         outcomes = task["review"]["source_coverage"]
-        if not outcomes and not task["sources"].get(f.STOCK):
+        stock_rows = task["sources"].get(f.STOCK, {})
+        if not stock_rows and not outcomes:
             continue
         targets = Targets(task["company"], task["locations"], locked=True)
         candidates = review.candidates(task, targets, service._bindings(task))
         credited = {source["row"]: bucket for bucket, group in task["review"]["groups"].items()
                     for source in group["sources"]}
+        counted = {line["row_key"]: (bucket, line["actual"])
+                   for bucket, group in task["review"]["groups"].items() for line in group["physical"]}
+        files = {entry["id"]: entry["sha256"] for entry in task["files"] if entry["purpose"] == "legacy"}
+        dispositions = task["dispositions"]
+        f.require(candidates.keys() == dispositions.keys() and outcomes.keys() <= candidates.keys(),
+                  "OPENING_COMPANY_PHYSICAL_EVIDENCE")
         for key, candidate in sorted(candidates.items()):
-            if not candidate["source_id"]:
-                continue
-            identity = (task["dataset"], task["source_company"], candidate["source_id"])
+            raw = stock_rows[key]
+            f.require(raw["file"] in files, "OPENING_COMPANY_PHYSICAL_EVIDENCE")
+            # The normal key follows the business record across exports. A
+            # missing legacy ID can only point to the exact same uploaded row.
+            old_id = candidate["source_id"]
+            provenance = ("legacy", old_id) if old_id else ("workbook", files[raw["file"]], raw["sheet"], raw["number"])
+            identity = (task["dataset"], task["source_company"], provenance)
             outcome = outcomes.get(key, {})
-            kind = outcome.get("outcome")
+            kind, action = outcome.get("outcome"), dispositions[key]["action"]
+            bucket = credited.get(key)
             if kind == "OUTSIDE":
-                outside.append((identity, candidate, outcome))
+                f.require(action == "OUT_OF_SCOPE", "OPENING_COMPANY_PHYSICAL_EVIDENCE")
+                outside.append((identity, task["task"], candidate, outcome))
                 continue
             if kind == "DUPLICATE_COVERED":
+                f.require(action == "DUPLICATE" and outcome["retained"] == dispositions[key]["duplicate_of"]
+                          and credited.get(outcome["retained"]) == outcome["bucket"], "OPENING_COMPANY_PHYSICAL_EVIDENCE")
                 continue
-            f.require(identity not in references, "OPENING_COMPANY_DUPLICATE_SOURCE")
-            references[identity] = (task["task"], candidate, outcome, credited.get(key))
             if kind == "HANDOFF":
+                f.require(action == "TRANSIT", "OPENING_COMPANY_PHYSICAL_EVIDENCE")
                 line = (outcome["transfer"], outcome["line"])
                 f.require(line not in handoffs, "OPENING_COMPANY_DUPLICATE_HANDOFF")
                 handoffs[line] = outcome
-            if kind == "COVERED":
+            elif kind == "COVERED":
                 covered = (task["task"], outcome["row"])
+                bucket = outcome["bucket"]
+                f.require(counted.get(outcome["row"]) == (bucket, outcome["actual"])
+                          and bucket in buckets and buckets[bucket]["task"] == task["task"],
+                          "OPENING_COMPANY_PHYSICAL_EVIDENCE")
                 f.require(covered not in claimed_rows, "OPENING_COMPANY_DUPLICATE_PHYSICAL_CLAIM")
                 claimed_rows.add(covered)
-    for identity, candidate, outcome in outside:
+            elif kind == "ABSENT":
+                f.require(outcome["location"] in task["locations"] and outcome["observed_quantity"] == "0",
+                          "OPENING_COMPANY_PHYSICAL_EVIDENCE")
+            else:
+                f.require(not outcome and action == "INCLUDE" and old_id and bucket in buckets,
+                          "OPENING_COMPANY_PHYSICAL_EVIDENCE")
+            f.require(identity not in references, "OPENING_COMPANY_DUPLICATE_SOURCE")
+            references[identity] = (task["task"], candidate, outcome, bucket)
+
+    for identity, task_id, candidate, outcome in outside:
         location = outcome["location"]
         other = references.get(identity)
-        f.require(location in locations and other and other[1]["location"] == location
+        f.require(location in locations and other and other[0] != task_id and other[1]["location"] == location
                   and all(candidate[field] == other[1][field] for field in ("sku", "batch", "old", "old_unit"))
                   and other[2].get("outcome") in (None, "ABSENT", "COVERED"),
                   "OPENING_COMPANY_OUTSIDE_UNVERIFIED")
-        if not other[2]:
+        if other[2].get("outcome") == "ABSENT":
+            f.require(other[2]["location"] == location, "OPENING_COMPANY_OUTSIDE_UNVERIFIED")
+        else:
             row = buckets.get(other[3])
             f.require(row and row["task"] == other[0] and row["location"] == location
                       and row["sku"] == candidate["sku"]

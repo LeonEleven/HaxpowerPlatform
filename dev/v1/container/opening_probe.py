@@ -344,15 +344,29 @@ def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only
         if with_signoff:
             from opening_signoff_probe import run as signoff
 
-            signoff(site, company, actors, verified, scale=scale)
+            first_plan = signoff(site, company, actors, verified, scale=scale)
             _as(actors, "freezer")
         if not scale and not preparation_only:
             require(any(row["result"]["actual"] == "200000" for row in groups.values()),
                     "per-line limit was applied to the entire bucket")
             _negative_checks(task, frozen, approved, actors, company, locations, before)
+            if with_signoff:
+                from haxpower_v1.opening_inventory.signoff import review_plan
+
+                _as(actors, "signer")
+                archive = review_plan(company, first_plan["id"], first_plan["digest"], category="BUCKETS", limit=100)
+                require(not archive["current"] and archive["state"] == "INVALIDATED" and
+                        {row["bucket"]: row["quantity"] for row in archive["entries"]} ==
+                        {key: group["result"]["actual"] for key, group in groups.items()},
+                        "superseding the frozen version changed historical review")
+                print("P2-01 historical review retained the exact superseded frozen evidence.", flush=True)
             from opening_review_probe import handoff, run as review_cases
 
             review_cases(company, dataset, locations, actors, tables, before)
+            if with_signoff:
+                from opening_review_probe import company_dispositions
+
+                company_dispositions(company, dataset, locations, actors, tables)
             handoff(company, dataset, locations, actors, tables, site=site if with_signoff else None)
         print(f"V1-16C opening: source={len(proposed)}, source issues={sum(bool(row['issues']) for row in proposed.values())}, "
               f"disposed={len(dispositions)}, physical exclusions={len(exclusions)}, final blockers=0, count rows={len(entries)}, buckets={len(groups)}, "

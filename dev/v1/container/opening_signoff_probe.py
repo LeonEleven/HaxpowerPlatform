@@ -207,6 +207,9 @@ def run(site, company, actors, verified, *, scale=False):
     require(signoff.create_plan(company, request, approved["id"]) == plan, "plan replay changed")
     denied(f.Error, lambda: signoff.create_plan(company, _id(), approved["id"]), "OPENING_COMPANY_PLAN_EXISTS")
     data = stored["evidence"]
+    first_plan = plan
+    if not scale:
+        _review_evidence(company, actors, plan, stored, manifest)
     require(actors["counter"] in data["preparers"] and actors["authority"] in data["preparers"]
             and actors["signer"] not in data["preparers"],
             "workbook identity or authenticated preparer evidence missing")
@@ -248,6 +251,12 @@ def run(site, company, actors, verified, *, scale=False):
 
     _as(actors, "signer")
     plan = signoff.create_plan(company, _id(), approved["id"])
+    historical = signoff.review_plan(company, first_plan["id"], first_plan["digest"], category="BUCKETS", limit=1)
+    current = signoff.review_plan(company, plan["id"], plan["digest"], category="BUCKETS", limit=1)
+    require(not historical["current"] and historical["state"] == "INVALIDATED"
+            and historical["digest"] == first_plan["digest"] and current["current"]
+            and current["state"] == signoff.PENDING and historical["entries"] == current["entries"],
+            "historical review substituted another digest or state")
     _as(actors, "counter")
     denied(f.Error, lambda: signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE),
            "OPENING_SIGNOFF_PREPARER")
@@ -293,6 +302,7 @@ def run(site, company, actors, verified, *, scale=False):
     signoff.invalidate(company, _id(), plan["id"], plan["digest"], NOTE)
     require(_stock_snapshot() == before, "opening signoff altered quantity or business facts")
     _report(plan, stored, started, planning, lock_window, scale=False)
+    return first_plan
 
 
 def _report(plan, stored, started, planning, lock_window, *, scale):
@@ -403,6 +413,12 @@ def multi(site):
                 "two frozen empty scopes did not form a single deterministic plan")
         require(_compete(site, company, plan, actors["signer"], same_key=True)["method"] == "INDEPENDENT",
                 "ordinary approval switch prevented independent signoff")
+        foreign = frappe.db.get_value(
+            signoff.PLAN, {"subject": ("!=", signoff._subject(company))}, ("name", "checksum"),
+        )
+        if foreign:
+            denied(frappe.PermissionError, lambda: signoff.review_plan(company, *foreign, category="BUCKETS"),
+                   "access is denied")
         with connection(read_committed=True), store.quiet():
             denied(frappe.PermissionError, lambda: frappe.get_doc(
                 doctype=signoff.CONTROL, subject="Synthetic forgery", scope_kind="COMPANY",
@@ -425,29 +441,172 @@ def multi(site):
 
 
 
-def verify_handoff(company, locations, first, actors, verified):
-    emptied = _ref(_freeze_empty(company, set(locations.values()) - {first}, actors))
-    manifest = verified["manifest"]
-    reference = {"task": manifest["task"], "version": manifest["id"], "digest": verified["digest"]}
-    t0 = _now() + timedelta(minutes=20)
-    _as(actors, "authority")
-    approved = signoff.approve_t0(
-        company, _id(), [reference, emptied], t0.isoformat(),
-        approval_reference=NOTE, movement_control=NOTE, held_since=_now().isoformat(),
-        confirmations={manifest["task"]: {"Synthetic receiving custodian": {
-            "user": actors["counter"], "evidence": NOTE,
-        }}},
-    )
-    before = _stock_snapshot()
+
+def _review_evidence(company, actors, plan, stored, manifest):
+    from opening_review_probe import _without
+    from haxpower_v1.access import policy
+
+    def read(category="BUCKETS", **kwargs):
+        return signoff.review_plan(company, plan["id"], plan["digest"], category=category, **kwargs)
+
+    def evidence_snapshot():
+        with connection(snapshot=True):
+            return (
+                {table: frappe.get_all(table, fields=["*"], order_by="name") for table in (
+                    signoff.CONTROL, signoff.PLAN, signoff.DECISION, store.TASK, store.VERSION, store.FILE, store.BINDING,
+                )},
+                frappe.db.get_value("Company", company, "*", as_dict=True),
+                frappe.db.sql("SELECT doctype,field,value FROM tabSingles "
+                              "WHERE doctype IN ('Stock Settings','System Settings') ORDER BY doctype,field"),
+            )
+
+    snapshot_before = evidence_snapshot()
+    quantity_before = _stock_snapshot()
+    require(policy.granted_operations() == {OP.OPENING_SIGNOFF}, "reviewer had unrelated permissions")
+    data = stored["evidence"]
+    with patch.object(service, "_frozen_in_transaction", side_effect=AssertionError("review used live readiness")):
+        first = read(limit=2)
+        bucket_rows = first["entries"] + read(offset=2, limit=100)["entries"]
+        require(first["digest"] == plan["digest"] and first["current"] and first["state"] == signoff.PENDING
+                and first["total"] == len(data["buckets"]) and len(first["entries"]) == 2,
+                "incorrect signoff review page metadata")
+        require(read(offset=first["total"])["entries"] == [], "out-of-range page was not empty")
+
+    expected = data["buckets"]
+    require({row["bucket"]: (row["quantity"], row["explicit_zero"], row["sku"], row["batch"], row["unit"])
+             for row in bucket_rows} ==
+            {key: (row["total"], f.Decimal(row["total"]) == 0, row["sku"], row["batch"], row["unit"])
+             for key, row in expected.items()}, "reviewed quantities or bucket identities differ from the plan")
+    frozen_groups = manifest["review"]["groups"]
+    require(all(row["reference"] == frozen_groups[row["bucket"]]["result"]["reference"]
+                and row["comparison"] == frozen_groups[row["bucket"]]["result"]["comparison"]
+                and row["difference"] == frozen_groups[row["bucket"]]["result"]["difference"]
+                and "product" not in row and not set(f.PRODUCT_FIELDS) & row.keys()
+                for row in bucket_rows), "sealed aggregate differences changed or restricted fields leaked")
+    lines = read("COUNT_LINES", limit=100)["entries"]
+    require({(row["bucket"], row["count_row"], row["quantity"]) for row in lines} ==
+            {(key, line["row_key"], line["actual"]) for key, row in expected.items() for line in row["lines"]},
+            "effective count associations changed")
+    groups = read("GROUPS", limit=100)["entries"]
+    require({(row["group"], row["bucket"], row["quantity"]) for row in groups} ==
+            {(group, key, expected[key]["total"]) for group, row in data["groups"].items() for key in row["buckets"]},
+            "execution group review changed sealed assignments")
+    require({row["location"] for row in read("COVERAGE")["entries"]} == data["positions"].keys(),
+            "coverage omitted a frozen leaf")
+    decisions = read("DISPOSITIONS", limit=100)["entries"]
+    require(len(decisions) >= len(manifest["dispositions"])
+            and any(row.get("outcome") == "ABSENT" for row in decisions), "physical disposition review missing")
+    serialized = frappe.as_json([bucket_rows, lines, groups, decisions, read("COVERAGE")])
+    require(all(fragment not in serialized for fragment in (
+        "Synthetic physical counter", '"counter"', '"observer"', '"sha256"', '"evidence"', "template_product",
+        "enable_perpetual_inventory", "legacy_sku_code", "legacy_spec_code", "attributes",
+    )), "audit projection leaked sensitive fields or operators")
+
+    for kwargs, code in (({"offset": -1}, "OPENING_PAGE"), ({"offset": 2**31}, "OPENING_PAGE"),
+                         ({"limit": 0}, "OPENING_PAGE"), ({"limit": 101}, "OPENING_PAGE"),
+                         ({"limit": True}, "OPENING_PAGE"), ({"category": "RAW"}, "OPENING_PLAN_REVIEW_CATEGORY")):
+        denied(f.Error, lambda: read(**kwargs), code)
+    denied(f.Error, lambda: signoff.review_plan(company, plan["id"], "0" * 64, category="BUCKETS"),
+           "OPENING_PLAN_DIGEST_CHANGED")
+    denied(frappe.PermissionError, lambda: signoff.review_plan("Other Company", plan["id"], plan["digest"],
+                                                              category="BUCKETS"), "access is denied")
+    for file in manifest["files"]:
+        denied(frappe.PermissionError, lambda: service.download(manifest["task"], file["id"]), "access is denied")
+    denied(frappe.PermissionError, lambda: service.source_rows(manifest["task"], manifest["id"], f.STOCK),
+           "access is denied")
+    require(evidence_snapshot() == snapshot_before and _stock_snapshot() == quantity_before,
+            "review changed configuration, preparation, signoff, or quantity facts")
+
+    _as(actors, "signer-selected")
+    denied(frappe.PermissionError, read, "access is denied")
+    frappe.set_user("Administrator")
+    set_scope(actors["signer-selected"], company, Mode.NONE)
+    frappe.db.commit()
+    _as(actors, "signer-selected")
+    denied(frappe.PermissionError, read, "access is denied")
     _as(actors, "signer")
-    check = signoff.readiness(company, approved["id"])["dimensions"]
-    require(check["transit"]["status"] == "VERIFIED" and check["inventory"]["status"] == "VERIFIED",
-            f"legitimate reconciled transit was not accepted: {check}")
-    plan = signoff.create_plan(company, _id(), approved["id"])
-    stored, _ = _round_trip(company, plan)
-    baseline = stored["evidence"]["baseline"]["handoffs"]
-    require(len(baseline) == 1 and not plan["groups"] and not plan["buckets"],
-            "transit handoff was mixed into physical quantities")
-    signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE)
-    require(_stock_snapshot() == before, "transit signoff altered quantity facts")
-    print("V1-17A reconciled native handoff retained outside physical buckets and signed.", flush=True)
+    with _without(actors["signer"], OP.OPENING_SIGNOFF):
+        denied(frappe.PermissionError, read, "access is denied")
+    frappe.set_user("Administrator")
+    user = frappe.get_doc("User", actors["signer"])
+    frappe.db.set_value("User", user.name, "enabled", 0)
+    frappe.db.commit()
+    _as(actors, "signer")
+    denied(frappe.PermissionError, read, "access is denied")
+    frappe.set_user("Administrator")
+    frappe.db.set_value("User", user.name, "enabled", 1)
+    user.append("roles", {"role": OP.PRODUCT_READ.role}).db_insert()
+    frappe.db.commit()
+    _as(actors, "signer")
+    permitted = read(limit=100)["entries"]
+    require(all("product" in row for row in permitted) and any(
+        row["product"]["legacy_sku_code"] or row["product"]["legacy_spec_code"] or row["product"]["attributes"]
+        for row in permitted
+    ), "Product Read was not applied to sealed technical evidence")
+    for file in manifest["files"]:
+        denied(frappe.PermissionError, lambda: service.download(manifest["task"], file["id"]), "access is denied")
+    frappe.set_user("Administrator")
+    frappe.db.delete("Has Role", {"parent": user.name, "role": OP.PRODUCT_READ.role})
+    frappe.db.commit()
+    _as(actors, "signer")
+    require("product" not in read(limit=1)["entries"][0], "Product Read revocation left technical data visible")
+    require(evidence_snapshot() == snapshot_before and _stock_snapshot() == quantity_before,
+            "review permissions probe changed configuration, preparation, signoff, or quantity facts")
+    print("P2-01 exact paged bucket, count, difference, disposition, coverage and group review; signing-only access, "
+          "live authorization, withheld files/fields and read-only snapshots verified.", flush=True)
+
+
+def verify_handoff(company, locations, first, actors, *verified):
+    from haxpower_v1.opening_inventory import company_evidence
+
+    emptied = _ref(_freeze_empty(company, set(locations.values()) - {first}, actors))
+    t0 = _now() + timedelta(minutes=20)
+    manifests = [checked["manifest"] for checked in verified]
+    references = [dict(task=manifest["task"], version=manifest["id"], digest=checked["digest"])
+                  for manifest, checked in zip(manifests, verified, strict=True)]
+    before = _stock_snapshot()
+
+    def approve(refs):
+        _as(actors, "authority")
+        result = signoff.approve_t0(
+            company, _id(), [*refs, emptied], t0.isoformat(), approval_reference=NOTE,
+            movement_control=NOTE, held_since=_now().isoformat(),
+            confirmations={ref["task"]: {"Synthetic receiving custodian": {
+                "user": actors["counter"], "evidence": NOTE,
+            }} for ref in refs},
+        )
+        _as(actors, "signer")
+        return result["id"]
+
+    if len(references) > 1:
+        approved = approve(references)
+        denied(f.Error, lambda: signoff.create_plan(company, _id(), approved), "OPENING_COMPANY_DUPLICATE_LOCATION")
+        # V1-16C requires the dispatch source to be in scope for every handoff.
+        # Read both real frozen tasks to exercise the additional line check
+        # independently of the plan's earlier overlapping-location rejection.
+        with signoff._read(OP.OPENING_SIGNOFF, company):
+            frozen = signoff._frozen(company, references)
+            positions = company_evidence.physical_locations(company)
+            denied(f.Error, lambda: company_evidence.exclusions_and_handoffs(frozen, positions, {}),
+                   "OPENING_COMPANY_DUPLICATE_HANDOFF")
+
+    for reference in references:
+        approved = approve([reference])
+        check = signoff.readiness(company, approved)["dimensions"]
+        require(check["transit"]["status"] == "VERIFIED" and check["inventory"]["status"] == "VERIFIED",
+                f"legitimate reconciled transit was not accepted: {check}")
+        plan = signoff.create_plan(company, _id(), approved)
+        stored, _ = _round_trip(company, plan)
+        baseline = stored["evidence"]["baseline"]["handoffs"]
+        require(len(baseline) == 1 and not plan["groups"] and not plan["buckets"],
+                "transit handoff was mixed into physical quantities")
+        selected, = signoff.review_plan(company, plan["id"], plan["digest"], category="HANDOFFS")["entries"]
+        sealed, = baseline.values()
+        require(all(sealed["line"][key] == value for key, value in selected.items())
+                and selected["remaining"] == "5" and "custodian" not in selected, "handoff review changed evidence")
+        signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE)
+        signoff.revoke(company, _id(), plan["id"], plan["digest"], NOTE)
+
+    require(_stock_snapshot() == before, "transit signoff or rejection altered quantity facts")
+    print("P1-01 real HANDOFF freezes: invalid line denied in V1-16C, duplicate company ownership blocked, "
+          "valid handoffs with and without legacy ID signed; P2-01 sealed transit page verified.", flush=True)

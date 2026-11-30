@@ -277,3 +277,5 @@ V1-16B PR #32 架构复审补充了逐字段差异决定、`complete_snapshot` �
 ## V1-17A 公司期初专项签核
 
 可信后端使用 `opening_inventory.signoff` 创建计划、查询分维度准备结果及处理签核、例外和撤销。执行资格使用调用方的同一 READ COMMITTED 事务与共享库存守卫。服务未注册为 HTTP 方法。 [专项签核契约](V1-17A-OPENING-SIGNOFF.md)
+
+`review_plan(company, identity, checksum, category=..., offset=0, limit=50)` 按精确计划摘要提供公司级只读审阅。支持 `BUCKETS`、`COUNT_LINES`、`DISPOSITIONS`、`COVERAGE`、`HANDOFFS`、`GROUPS`。返回稳定分页、封存证据及当前或历史计划状态。证据来源和字段权限见 [独立签核审阅](V1-17A-OPENING-SIGNOFF.md#独立签核审阅)。
