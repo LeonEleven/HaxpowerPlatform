@@ -8,7 +8,7 @@
 
 ## 当前阶段限制
 
-V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收和架构评审并合入 main。正式路线为 ERPNext v16 + 独立 HaxpowerPlatform Frappe App。B01、B03、B10（含 B10-07 补充规则）及 B12 已获业务批准。下一正式任务为 V1-17，A/B/C 工程拆分已获第四个架构会话批准。V1-17D 演示站规划已批准，安排于 V1-17 后、V1-18 前。各项实施须单独取得授权。正式员工库存数量 HTTP 写入保持关闭，开放须通过 [V1 验收清单](docs/V1-ACCEPTANCE-CHECKLIST.md) 并取得明确授权。 [V1-17 需求与规划](docs/V1-17-REQUIREMENTS.md) · [V1-17A 专项签核](docs/V1-17A-OPENING-SIGNOFF.md)
+V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收和架构评审并合入 main。正式路线为 ERPNext v16 + 独立 HaxpowerPlatform Frappe App。B01、B03、B10（含 B10-07 补充规则）及 B12 已获业务批准。V1-17A 已合入 main，V1-17B 在原 Draft PR #37 实施，V1-17C 负责独立公司对账。A/B/C 工程拆分已获第四个架构会话批准。V1-17D 演示站规划已批准，安排于 V1-17 后、V1-18 前。各项实施须单独取得授权。正式员工库存数量 HTTP 写入保持关闭，开放须通过 [V1 验收清单](docs/V1-ACCEPTANCE-CHECKLIST.md) 并取得明确授权。 [V1-17 需求与规划](docs/V1-17-REQUIREMENTS.md) · [V1-17A 专项签核](docs/V1-17A-OPENING-SIGNOFF.md)
 
 ## 职责与决策
 
@@ -80,3 +80,5 @@ V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收和架构评审并合�
 完成任务时说明修改内容、测试结果、已知限制和未解决问题。
 
 完成重要开发阶段时更新 [项目交接](docs/PROJECT-HANDOFF.md) 的进度快照，记录核对日期、对应 PR、验收证据及下一任务。业务确认以 [项目决策](docs/DECISIONS.md) 和项目方的明确结论为依据，未经确认的业务提案须保持待确认。
+
+V1-17B 的严格 T0、分组和合成环境执行证据见 [受控期初执行](docs/V1-17B-OPENING-EXECUTION.md)。

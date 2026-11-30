@@ -2,8 +2,10 @@
 
 import os
 from pathlib import Path
+import sys
 from traceback import extract_tb
 from datetime import timedelta
+from dataclasses import replace
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -18,11 +20,11 @@ from opening_probe import (NOTE, _all, _as, _catalog_subset, _count_book, _id, _
                            _settings, _setup, _source_book, _step)
 from opening_signoff_probe import _configure, _freeze_empty, _now, _ref, _round_trip, _stock_snapshot, _users
 from stock_probe import actor_session
-from transfer_probe import command
 
 from haxpower_v1.access.config import set_scope
 from haxpower_v1.access.policy import Mode, Operation as OP
 from haxpower_v1.adapters.erpnext import item, receipt as native_receipt, stock_entry, transfer as native_transfer
+from haxpower_v1.approval import service as approval_service
 from haxpower_v1.catalog.sku_persistence import SKU
 from haxpower_v1.catalog.initial_configuration import initialize
 from haxpower_v1.inventory.batch.dto import BatchKind
@@ -33,7 +35,7 @@ from haxpower_v1.inventory.read.facts import Facts
 from haxpower_v1.inventory.receipt import service as receipt
 from haxpower_v1.inventory.receipt.dto import ReceiptDraftInput, ReceiptLineInput, SubmitReceipt
 from haxpower_v1.inventory.transfer import service as transfer
-from haxpower_v1.inventory.transfer.dto import TransferLineInput
+from haxpower_v1.inventory.transfer.dto import DispatchTransfer, TransferDraftInput, TransferLineInput
 from haxpower_v1.opening_inventory import demo, formats as f, service, signoff
 from haxpower_v1.opening_inventory.targets import Targets
 from haxpower_v1.warehouse import service as warehouse
@@ -93,7 +95,7 @@ def expect_repost(call):
         raise AssertionError("same-T0 Item and leaf warehouse overlap was not blocked")
 
 
-def run():
+def run(*, architecture=False):
     project = os.environ["HP_V1_PROJECT"]
     site, _ = identity(project)
     require(project.startswith("haxpower-v1-ci-") and site == os.environ["HP_V1_SITE"]
@@ -103,12 +105,12 @@ def run():
         frappe.connect()
         identity_evidence(site)
         with patch.dict(frappe.conf, {"max_queued_jobs": 10000, "throttle_user_limit": 256}):
-            probe()
+            probe(architecture=architecture)
     finally:
         frappe.destroy()
 
 
-def probe():
+def probe(*, architecture=False):
     frappe.set_user("Administrator")
     _ensure_native_units()
     tag = _id()[:8]
@@ -129,7 +131,7 @@ def probe():
         parent = frappe.db.get_value(WAREHOUSE, frappe.db.get_value(LOCATION, first, "warehouse"), "native_parent")
         warehouse.provision_system_transit(company=company, native_parent=parent, warehouse_code="TRANSIT",
                                            location_code="TRANSIT", display_name="Synthetic verified transfer")
-        worker, _ = synthetic_user(tag, "t0-transit-worker", OP.RECEIVE, OP.TRANSFER)
+        worker, _ = synthetic_user(tag, "t0-transit-worker", OP.RECEIVE, OP.TRANSFER, OP.APPROVE)
         set_scope(worker, company, Mode.ALL)
         frappe.db.commit()
         _as(actors, "operator")
@@ -138,15 +140,25 @@ def probe():
         sku, _ = Targets(company, {}).source_sku(dataset + "/DEMO", source["material_id"])
         sku_code = frappe.db.get_value(SKU, sku, "code")
         leaf = frappe.db.get_value(LOCATION, first, "native_warehouse")
+        def approve_if_required(result):
+            if result.status == "Pending Approval":
+                return approval_service.approve(approval_service.Decision(
+                    company, result.document_id, result.submission_id, result.revision, _id(), NOTE,
+                ))
+            return result
+
         with actor_session(worker, company):
             with receipt.synthetic_candidate(company, limits={unit: "100"}):
                 draft = receipt.create_draft(ReceiptDraftInput(company, (ReceiptLineInput(sku, first, selection, "5", unit),)))
                 with patch.object(native_receipt, "now_datetime", return_value=earlier.replace(tzinfo=None)):
-                    receipt.submit(SubmitReceipt(draft, _id()))
+                    approve_if_required(receipt.submit(SubmitReceipt(draft, _id())))
             with transfer.synthetic_candidate(company, limits={unit: "100"}):
-                request = command(company, TransferLineInput(sku, first, second, selection, "5", unit))
+                draft = transfer.create_draft(TransferDraftInput(company, (
+                    TransferLineInput(sku, first, second, selection, "5", unit),
+                ), NOTE))
+                ready = approve_if_required(transfer.submit(DispatchTransfer(draft, _id())))
                 with patch.object(native_transfer, "now_datetime", return_value=t0.replace(tzinfo=None)):
-                    transfer.dispatch(request)
+                    transfer.dispatch(DispatchTransfer(replace(draft, revision=ready.revision), _id()))
         frappe.db.rollback()
         owned, = Facts(company).transfers
         print("Native receipt and transfer prepared", flush=True)
@@ -187,10 +199,14 @@ def probe():
                 current = signoff._control(None)
             signoff.approve_configuration(None, _id(), NOTE, expected_previous=current.configuration if current else None)
             signoff.approve_configuration(company, _id(), NOTE)
+        references = [frozen, empties]
+        confirmations = {frozen["task"]: {actors["counter"]: dict(user=actors["counter"], evidence=NOTE)}}
+        if architecture:
+            verify_architecture(company, actors, references, confirmations, t0, earlier, sku, leaf, first)
+            return
         approval = signoff.approve_t0(
-            company, _id(), [frozen, empties], t0.isoformat(), approval_reference=NOTE,
-            movement_control=NOTE, held_since=earlier.isoformat(),
-            confirmations={frozen["task"]: {actors["counter"]: dict(user=actors["counter"], evidence=NOTE)}},
+            company, _id(), references, t0.isoformat(), approval_reference=NOTE,
+            movement_control=NOTE, held_since=earlier.isoformat(), confirmations=confirmations,
         )
         _as(actors, "signer")
         plan = signoff.create_plan(company, _id(), approval["id"])
@@ -240,7 +256,146 @@ def probe():
                 raise AssertionError("Stock Reconciliation accepted the existing dispatch source ledger")
         require(before == _stock_snapshot(), "opening attempt left persistent stock or audit changes")
         print("Fresh independent connection confirms native and domain facts unchanged", flush=True)
+        return dict(company=company, plan=plan, group=group, actors=actors, references=references,
+                    confirmations=confirmations, t0=t0.isoformat(), earlier=earlier.isoformat(),
+                    sku=sku, leaf=leaf, first=first)
+
+
+def verify_legacy(fixture):
+    from datetime import datetime
+
+    from formal_catalog_probe import denied
+    from haxpower_v1.opening_inventory import execution
+
+    company, actors, plan = (fixture[key] for key in ("company", "actors", "plan"))
+    identity, checksum = plan["id"], plan["digest"]
+    with patch.dict(frappe.conf, {item.SETTINGS: _settings()}):
+        _as(actors, "signer")
+        page = signoff.review_plan(company, identity, checksum, category="BUCKETS")
+        require(page["current"] and page["digest"] == checksum and page["entries"][0]["quantity"] == "3",
+                "upgrade rewrote historical signed evidence")
+        before = _stock_snapshot()
+        _as(actors, "executor")
+        denied(f.Error, lambda: execution.execute_group(company, identity, checksum, fixture["group"], _id()),
+               "OPENING_T0_NOT_AFTER_NATIVE_BASELINE")
+        require(_stock_snapshot() == before, "legacy conflict changed stock facts")
+        _as(actors, "signer")
+        signoff.revoke(company, _id(), identity, checksum, NOTE)
+        verify_architecture(company, actors, fixture["references"], fixture["confirmations"],
+                            datetime.fromisoformat(fixture["t0"]), datetime.fromisoformat(fixture["earlier"]),
+                            fixture["sku"], fixture["leaf"], fixture["first"])
+        _as(actors, "signer")
+        history = signoff.review_plan(company, identity, checksum, category="BUCKETS")
+        require(not history["current"] and history["entries"] == page["entries"],
+                "replacement altered frozen history")
+    print("V1-17B upgrade: sealed 0.20.0 plan preserved, conflict denied and new signed T0 executed.", flush=True)
+
+
+def verify_architecture(company, actors, references, confirmations, t0, earlier, sku, leaf, location):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from formal_catalog_probe import denied
+    from stock_probe import session
+    from haxpower_v1.opening_inventory import execution, grouping
+    from haxpower_v1.inventory import versions
+
+    def approve(at):
+        _as(actors, "authority")
+        return signoff.approve_t0(company, _id(), references, at.isoformat(),
+                                  approval_reference=NOTE, movement_control=NOTE,
+                                  held_since=earlier.isoformat(), confirmations=confirmations)["id"]
+
+    for at in (earlier, t0):
+        _as(actors, "authority")
+        diagnosis = signoff.diagnose_t0(company, references, t0=at.isoformat())
+        require(diagnosis["status"] == "BLOCKED" and diagnosis["native_latest"] == signoff._stamp(t0),
+                str(diagnosis))
+        if at == t0:
+            rejected = approve(at)
+            _as(actors, "signer")
+            denied(f.Error, lambda: signoff.create_plan(company, _id(), rejected),
+                   "OPENING_T0_NOT_AFTER_NATIVE_BASELINE")
+
+    new_t0 = t0 + timedelta(seconds=1)
+    approved = approve(new_t0)
+    _as(actors, "signer")
+    plan = signoff.create_plan(company, _id(), approved)
+    require(plan["groups"] == plan["buckets"] == 1, str(plan))
+    signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE)
+    stored, _ = _round_trip(company, plan)
+    require(stored["evidence"]["group_rule"] == grouping.RULE, "missing new group rule")
+    group, = stored["evidence"]["groups"]
+    forbidden = (company, plan["id"], plan["digest"], group)
+    for role in ("signer", "signer-selected", "authority"):
+        _as(actors, role)
+        denied(frappe.PermissionError, lambda: execution.execute_group(*forbidden, _id()), "access is denied")
+    _as(actors, "executor")
+    with patch.object(frappe.local, "request", object(), create=True):
+        denied(frappe.PermissionError, lambda: execution.execute_group(*forbidden, _id()), "access is denied")
+    with connection(read_committed=True):
+        original = Facts(company)
+        original_movements = original.movements
+        original_transfers = original.transfers
+    request = _id()
+    stage = execution._stage
+
+    def unavailable_recovery(*args, **kwargs):
+        if kwargs["recover"]:
+            raise OSError("synthetic connection loss")
+        return stage(*args, **kwargs)
+
+    commit = execution.kernel._commit
+    attempted = False
+
+    def lose_before_commit(db):
+        nonlocal attempted
+        if not attempted:
+            attempted = True
+            raise OSError("synthetic loss before COMMIT")
+        commit(db)
+
+    with (
+        patch.object(execution, "_stage", unavailable_recovery),
+        patch.object(execution.kernel, "_commit", lose_before_commit),
+    ):
+        denied(f.Error, lambda: execution.execute_group(*forbidden, request), "OPENING_COMMIT_UNKNOWN")
+    denied(f.Error, lambda: execution.execute_group(*forbidden, request), "OPENING_COMMIT_RECOVERY_REQUIRED")
+    with connection(read_committed=True):
+        require(not frappe.db.exists(signoff.DECISION, execution._group_id(plan["id"], group)),
+                "unconfirmed rollback left a durable success receipt")
+    require(execution.recover_group(*forbidden, request) == {"status": "NOT_COMMITTED"},
+            "controlled recovery could not verify the rollback")
+
+    site, settings = frappe.local.site, frappe.conf[item.SETTINGS]
+    barrier = Barrier(2)
+
+    def same_group():
+        with session(site, actors["executor"], company):
+            frappe.conf[item.SETTINGS] = settings
+            barrier.wait(timeout=20)
+            return execution.execute_group(*forbidden, request)
+
+    with ThreadPoolExecutor(2) as pool:
+        attempts = [pool.submit(same_group) for _ in range(2)]
+        receipt, duplicate = (attempt.result(timeout=600) for attempt in attempts)
+    require(receipt == duplicate and receipt["status"] == execution.COMPLETE, str(receipt))
+    require(execution.execute_group(company, plan["id"], plan["digest"], group, request) == receipt,
+            "same request changed committed receipt")
+    require(execution.execute_group(company, plan["id"], plan["digest"], group, _id()) == receipt,
+            "new request for committed group changed receipt")
+    with connection(read_committed=True):
+        facts = Facts(company)
+        require(facts.transfers == original_transfers and sum(facts.balances.values()) == 8,
+                "original transit or total quantity changed")
+        opening, = [move for move in facts.movements if move.action == execution.ACTION]
+        require((opening.bucket.sku_id, opening.bucket.location_id, opening.date, opening.quantity)
+                == (sku, location, new_t0.replace(tzinfo=None), 3), str(opening))
+        require([move for move in facts.movements if move.action != execution.ACTION] == original_movements,
+                "original movement history changed")
+        versions.verify(company=company)
+    print("V1-17B: equal T0 blocked, later T0 posted 3 physical plus 5 original transit, replay verified.", flush=True)
 
 
 if __name__ == "__main__":
-    run()
+    run(architecture="--architecture" in sys.argv[1:])

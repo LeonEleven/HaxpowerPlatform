@@ -12,7 +12,7 @@ from test_migration_formats import workbook
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps/haxpower_v1"))
 
-from haxpower_v1.opening_inventory import demo, formats as f
+from haxpower_v1.opening_inventory import demo, formats as f, grouping
 
 REVISION = "a" * 32
 
@@ -83,3 +83,50 @@ class OpeningFormatsTest(TestCase):
         base, rows = f.read_count(("file", "new.xlsx", new), "task", "BLIND")
         self.assertEqual(base, REVISION)
         self.assertEqual(f.count_product_fields(rows), ["attributes", "legacy_spec_code"])
+
+
+class NativeGroupingTest(TestCase):
+    def setUp(self):
+        self.positions = {"A": ["W", "folder", "leaf A"], "B": ["W", "folder", "leaf B"]}
+        self.items = {"P": {"item": "item P"}, "Q": {"item": "item Q"}}
+
+    @staticmethod
+    def bucket(sku, leaf, total, *quantities):
+        return dict(sku=sku, location=leaf, warehouse="W", total=total,
+                    lines=[dict(row_key=str(index), actual=quantity)
+                           for index, quantity in enumerate(quantities)])
+
+    def test_keep_batch_buckets_and_original_count_lines_together(self):
+        buckets = {
+            "real": self.bucket("P", "A", "110001", "60000", "50001"),
+            "no_batch": self.bucket("P", "A", "3", "3"),
+            "zero": self.bucket("P", "A", "0", "0"),
+            "another_leaf": self.bucket("P", "B", "1", "1"),
+            "another_item": self.bucket("Q", "A", "1", "1"),
+        }
+        with patch.object(grouping, "MAX_LINES", 3):
+            first = grouping.native_groups(buckets, self.positions, self.items)
+            second = grouping.native_groups(dict(reversed(list(buckets.items()))), self.positions, self.items)
+        self.assertEqual(first, second)
+        self.assertEqual(len(first), 2)
+        units = [unit for group in first.values() for unit in group["units"]]
+        self.assertEqual(len(units), 3)
+        shared = next(unit for unit in units if (unit["item"], unit["leaf"]) == ("item P", "leaf A"))
+        self.assertEqual(shared["buckets"], ["no_batch", "real"])
+        self.assertEqual(shared["lines"], [["no_batch", "0"], ["real", "0"], ["real", "1"]])
+
+    def test_indivisible_native_pair_over_capacity_blocks(self):
+        buckets = {key: self.bucket("P", "A", "1", "1") for key in ("one", "two")}
+        with patch.object(grouping, "MAX_LINES", 1), self.assertRaisesRegex(f.Error, grouping.CAPACITY):
+            grouping.native_groups(buckets, self.positions, self.items)
+
+    def test_legacy_groups_must_also_have_disjoint_native_pairs(self):
+        data = dict(
+            positions=self.positions, configuration={"items": self.items},
+            buckets={key: self.bucket("P", "A", "1", "1") for key in ("one", "two")},
+            groups={key: {"buckets": [key], "lines": [[key, "0"]]} for key in ("one", "two")},
+        )
+        with self.assertRaisesRegex(f.Error, "OPENING_EXECUTION_NATIVE_PAIR_SPLIT"):
+            grouping.check_legacy(data)
+        with patch.object(grouping, "MAX_LINES", 0), self.assertRaisesRegex(f.Error, grouping.CAPACITY):
+            grouping.check_legacy(data)

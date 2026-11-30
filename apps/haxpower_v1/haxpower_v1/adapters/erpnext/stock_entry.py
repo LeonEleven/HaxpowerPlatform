@@ -12,6 +12,7 @@ from ...inventory.batch.dto import BatchKind
 from ...inventory.batch.persistence import MAPPING
 from ...inventory.operations.dto import Bucket, NativeLink, StockError
 from ...inventory.operations.transaction import _native_orm_active
+from ...opening_inventory import ACTION as OPENING
 
 ENTRY = "Stock Entry"
 DETAIL = "Stock Entry Detail"
@@ -61,8 +62,12 @@ class Posting:
     original_totals: dict[str, Decimal] = field(default_factory=dict)
     original_percent: Decimal = Decimal(0)
 
+    opening: object = None
+
     @property
     def action(self):
+        if self.opening:
+            return OPENING
         return self.transfer_action if self.purpose == TRANSFER else {ISSUE: "Issue", RECEIPT: "Receipt"}[self.purpose]
 
 
@@ -100,6 +105,20 @@ def _entry_header(entry, scope):
     transit = scope.purpose == TRANSFER
     dispatch = transit and scope.action == DISPATCH
     outgoing = scope.legs[0].original_entry if transit and scope.action == RECEIVE else None
+    if scope.opening:
+        from erpnext.stock.utils import get_combine_datetime
+
+        from ...opening_inventory.execution import allows_voucher
+
+        if not allows_voucher(scope, entry) or not entry.set_posting_time or entry.is_opening != "Yes":
+            return False
+        if get_combine_datetime(entry.posting_date, entry.posting_time) != scope.opening.posting_at or any(
+            entry.get(key) for key in ("additional_costs", "from_bom", "project", "work_order", "amended_from",
+                                       "is_return", "outgoing_stock_entry", "source_stock_entry")
+        ):
+            return False
+    elif entry.is_opening == "Yes":
+        return False
     return (
         entry.company == scope.company and entry.purpose == scope.purpose
         and entry.stock_entry_type == (DISPATCH_TYPE if dispatch else scope.purpose)
@@ -314,7 +333,8 @@ def verify_entry(scope):
     posted = frappe.db.get_values(
         SLE, {"voucher_no": entry.name, "voucher_type": ENTRY},
         ("name", "voucher_detail_no", "item_code", "warehouse", "company", "serial_and_batch_bundle",
-         "actual_qty", "docstatus", "is_cancelled"), as_dict=True, for_update=True,
+         "actual_qty", "docstatus", "is_cancelled", "posting_datetime", "valuation_rate", "stock_value",
+         "incoming_rate", "stock_value_difference"), as_dict=True, for_update=True,
     )
     by_leg = {(row.voucher_detail_no, row.warehouse): row for row in posted}
     if len(posted) != len(by_leg) or len(by_leg) != len(scope.details) + len(scope.inward):
@@ -326,7 +346,22 @@ def verify_entry(scope):
         if not _leg(row, leg) or _number(row.transfer_qty) != leg.quantity.copy_abs():
             raise StockError(error)
         expected = (leg, scope.inward[leg.line_id]) if scope.inward else (leg,)
+        if scope.opening:
+            sle = by_leg.get((row.name, leg.warehouse))
+            if not sle or sle.posting_datetime != scope.opening.posting_at or any(
+                _number(value) for value in (row.basic_rate, row.valuation_rate, row.basic_amount, row.amount,
+                                            sle.valuation_rate, sle.stock_value, sle.incoming_rate,
+                                            sle.stock_value_difference)
+            ) or not row.allow_zero_valuation_rate or not row.set_basic_rate_manually:
+                raise StockError("OPENING_NATIVE_VALUATION_OR_TIME")
         verify_legs(entry.company, entry.name, row, expected, by_leg, bundles, error)
+        if scope.opening:
+            bundle = frappe.get_doc(BUNDLE, sle.serial_and_batch_bundle, for_update=True)
+            part, = bundle.entries
+            if bundle.posting_datetime != scope.opening.posting_at or any(
+                _number(part.get(field)) for field in ("incoming_rate", "outgoing_rate", "stock_value_difference")
+            ):
+                raise StockError("OPENING_NATIVE_VALUATION_OR_TIME")
         links.append(NativeLink(leg.line_id, scope.action, ENTRY, entry.name, DETAIL, row.name, leg.ownership_id))
     return tuple(links)
 

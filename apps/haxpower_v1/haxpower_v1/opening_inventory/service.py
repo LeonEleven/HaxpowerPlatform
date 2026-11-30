@@ -423,7 +423,7 @@ def approve(task, version, request_id, *, rows, buckets, scope_reason, transit):
         return _append(data, task, request, "APPROVED", parent=version)
 
 
-def _review_current(data):
+def _review_current(data, *, execution=None):
     approved = data["review"]
     try:
         groups, excluded, dependencies, physical = _assemble(data, approved["rows"], approved["choices"])
@@ -433,6 +433,8 @@ def _review_current(data):
         return {key: (value["result"], [source["row"] for source in value["sources"]],
                       [(row["row_key"], row["actual"]) for row in value["physical"]])
                 for key, value in buckets.items()}
+    if execution:
+        dependencies = execution.original_dependencies(dependencies, approved["dependencies"])
     return (dependencies == approved["dependencies"] and excluded == approved["excluded"]
             and physical == approved.get("source_coverage")
             and identities(groups) == identities(approved["groups"]))
@@ -696,7 +698,7 @@ def download(task, file_id):
         return item["name"], store.read_file(item)
 
 
-def _frozen_in_transaction(task, version, header):
+def _frozen_in_transaction(task, version, header, *, execution=None):
     """Verify sealed evidence on the caller's READ COMMITTED connection under the stock guard."""
     try:
         anchor = store.open_seal(header)
@@ -723,7 +725,7 @@ def _frozen_in_transaction(task, version, header):
         return "SUPERSEDED", None
     if "source_coverage" not in data["review"]:
         return "REVIEW_REQUIRED", None
-    if not _review_current(data):
+    if not _review_current(data, execution=execution):
         return "DEPENDENCIES_CHANGED", None
     return "VALID", data
 

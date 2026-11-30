@@ -78,3 +78,5 @@ App 0.19.0 在 `haxpower_v1.opening_inventory.service` 提供内部后端服务�
 ## V1-17A 冻结重验接入
 
 `verify_frozen` 保持原状态、摘要和授权投影。V1-17A 在共享库存守卫及调用方数据库事务内复用冻结核心，重验当前任务、版本、私有原件、审核关系和依赖。公司准备和签核由独立服务处理。 [专项签核契约](V1-17A-OPENING-SIGNOFF.md)
+
+V1-17B 继续按原摘要重验封存证据。同一事务中创建的合法 Batch Mapping 及 Item 批次启用由持久执行回执证明，续跑根据精确证据解释依赖变化。 [原生执行契约](V1-17B-OPENING-EXECUTION.md)

@@ -11,6 +11,7 @@ from ...adapters.erpnext import stock_entry
 from ...approval import policy as rules
 from ...catalog.read import rows
 from ...catalog.sku_persistence import SKU
+from ...opening_inventory import ACTION as OPENING
 from ...warehouse.persistence import LOCATION, TRANSIT, WAREHOUSE
 from .. import versions
 from ..batch.persistence import MAPPING
@@ -157,7 +158,7 @@ class Facts:
 
     def _verify_line_effects(self, totals, details):
         expected = {}
-        ordinary = (rules.RECEIPT, rules.ISSUE, rules.CORRECTION)
+        ordinary = (rules.RECEIPT, rules.ISSUE, rules.CORRECTION, OPENING)
         for line in frappe.db.sql(
             f"""SELECT l.name,l.sku_id,l.source,l.target,l.batch_kind,l.batch_id,l.batch_no,l.quantity,
                 d.name document,d.document_type,d.effective_operation FROM `tab{stock.LINE}` l

@@ -112,6 +112,12 @@ def snapshot():
             table, fields=["name", "checksum", *(["current_version"] if kind == "Task" else [])], order_by="name",
         )):
             opening[table] = records
+    opening_signoff = {
+        kind: records for kind in ("Control", "Plan", "Decision")
+        if frappe.db.table_exists(f"HP V1 Opening {kind}") and (records := frappe.get_all(
+            f"HP V1 Opening {kind}", fields=["*"], order_by="name",
+        ))
+    }
     posted = {table: frappe.get_all(table, fields=["*"], order_by="name") for table in (
         "Stock Entry", "Stock Entry Detail", "Serial and Batch Bundle", "Serial and Batch Entry",
         "Stock Ledger Entry", "Bin", "GL Entry", "Payment Ledger Entry", "Repost Item Valuation",
@@ -120,7 +126,8 @@ def snapshot():
     return {"access": access, "approval": approval, "batch": batch, "operations": operations, "schema": schema, "rows": rows,
             "patches": logs, "catalog": catalog, "sku": sku,
             "warehouse": warehouse, "posted": posted, "inventory": inventory, "corrections": corrections,
-            "reporting": reporting, "formal_catalog": formal_catalog, "migrations": migrations, "opening": opening}
+            "reporting": reporting, "formal_catalog": formal_catalog, "migrations": migrations, "opening": opening,
+            "opening_signoff": opening_signoff}
 
 
 def main(action, site):
@@ -132,6 +139,7 @@ def main(action, site):
             # Upgrade and recovery share a site and create distinct identities.
             # Keep their fixture budget local to this CLI process.
             frappe.conf.throttle_user_limit = 256
+            frappe.conf.max_queued_jobs = 10000
         if action == "identity":
             print(json.dumps(identity_evidence(site), sort_keys=True))
         elif action == "snapshot":
@@ -150,6 +158,15 @@ def main(action, site):
             else:
                 opening(site, with_signoff=action == "opening-signoff",
                         preparation_only=action == "opening-upgrade-baseline")
+        elif action in {"opening-native-t0", "opening-native-t0-historical", "opening-execution-upgrade"}:
+            from opening_native_t0_probe import probe, verify_legacy
+
+            if action == "opening-execution-upgrade":
+                verify_legacy(json.load(sys.stdin))
+            else:
+                fixture = probe(architecture=action == "opening-native-t0")
+                if fixture:
+                    print("OPENING_LEGACY_FIXTURE=" + json.dumps(fixture), flush=True)
         elif action == "opening-signoff-multi":
             from opening_signoff_probe import multi
 

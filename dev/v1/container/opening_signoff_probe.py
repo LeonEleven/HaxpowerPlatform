@@ -145,7 +145,7 @@ def _round_trip(company, plan):
 def run(site, company, actors, verified, *, scale=False):
     """Use the production V1-16C workflow's sealed data and real test users."""
     started = monotonic()
-    t0 = _now() + timedelta(minutes=20)
+    t0 = _now() + (timedelta(seconds=-1) if scale else timedelta(minutes=20))
     _configure(t0)
     _users(company, actors)
     if not scale:
@@ -201,7 +201,7 @@ def run(site, company, actors, verified, *, scale=False):
         raise ValueError(f"Opening plan blocked by {error}, dimensions={checks}") from error
     planning = monotonic() - elapsed
     lock_window = monotonic() - acquired[0]
-    require(plan["t0"] == "FUTURE", "future T0 was not identified")
+    require(plan["t0"] == ("REACHED" if scale else "FUTURE"), "wrong T0 readiness")
     stored, checksum = _round_trip(company, plan)
     require(checksum == plan["digest"], "plan digest did not round-trip")
     require(signoff.create_plan(company, request, approved["id"]) == plan, "plan replay changed")
@@ -225,6 +225,9 @@ def run(site, company, actors, verified, *, scale=False):
     if scale:
         require(_stock_snapshot() == before, "scaled signoff altered quantity or business facts")
         _report(plan, stored, started, planning, lock_window, scale=True)
+        from opening_execution_probe import run as execute_scale
+
+        execute_scale(company, actors, plan, stored)
         return
     if plan["groups"]:
         _as(actors, "executor")
@@ -424,6 +427,19 @@ def multi(site):
                 doctype=signoff.CONTROL, subject="Synthetic forgery", scope_kind="COMPANY",
             ).insert(ignore_permissions=True), "access is denied")
         require(_stock_snapshot() == before, "multi-task signoff altered existing quantity and operation facts")
+        from haxpower_v1.opening_inventory import execution
+        _as(actors, "executor")
+        request = _id()
+        zero = execution.execute_group(company, plan["id"], plan["digest"], execution.ZERO, request)
+        require(zero["status"] == execution.COMPLETE and zero["document"] is None
+                and execution.recover_group(company, plan["id"], plan["digest"], execution.ZERO, request) == zero,
+                "zero initialization lacked durable replay evidence")
+        _as(actors, "authority")
+        denied(f.Error, lambda: signoff.approve_t0(
+            company, _id(), [first, second], t0.isoformat(), approval_reference=NOTE, movement_control=NOTE,
+            held_since=t0.isoformat(), confirmations={},
+        ), "OPENING_INITIALIZATION_ALREADY_STARTED")
+        require(_stock_snapshot() == before, "zero completion changed native or domain stock facts")
         from haxpower_v1.warehouse import service as warehouse
         frappe.set_user("Administrator")
         parent = frappe.db.get_value("HP V1 Warehouse", {"company": company, "kind": "Physical"}, "name")
