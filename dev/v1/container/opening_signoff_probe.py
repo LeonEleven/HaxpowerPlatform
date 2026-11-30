@@ -628,6 +628,26 @@ def verify_handoff(company, locations, first, actors, *verified):
         signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE)
         signoff.revoke(company, _id(), plan["id"], plan["digest"], NOTE)
 
-    require(_stock_snapshot() == before, "transit signoff or rejection altered quantity facts")
+    from haxpower_v1.opening_inventory import execution
+
+    _as(actors, "authority")
+    reference = references[0]
+    reached = _now() - timedelta(seconds=1)
+    confirmation = {reference["task"]: {"Synthetic receiving custodian": {
+        "user": actors["counter"], "evidence": NOTE,
+    }}}
+    approved = signoff.approve_t0(
+        company, _id(), [reference, emptied], reached.isoformat(), approval_reference=NOTE,
+        movement_control=NOTE, held_since=reached.isoformat(), confirmations=confirmation,
+    )["id"]
+    _as(actors, "signer")
+    plan = signoff.create_plan(company, _id(), approved)
+    signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE)
+    _as(actors, "executor")
+    empty = execution.execute_group(company, plan["id"], plan["digest"], execution.ZERO, _id())
+    require(empty["status"] == execution.COMPLETE and empty["document"] is None,
+            "transit-only initialization produced a native voucher")
+    require(_stock_snapshot() == before, "transit signoff or zero initialization altered quantity facts")
+    _as(actors, "freezer")
     print("P1-01 real HANDOFF freezes: invalid line denied in V1-16C, duplicate company ownership blocked, "
           "valid handoffs with and without legacy ID signed; P2-01 sealed transit page verified.", flush=True)

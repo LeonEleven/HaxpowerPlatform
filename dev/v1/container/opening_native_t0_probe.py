@@ -334,6 +334,26 @@ def verify_architecture(company, actors, references, confirmations, t0, earlier,
     _as(actors, "executor")
     with patch.object(frappe.local, "request", object(), create=True):
         denied(frappe.PermissionError, lambda: execution.execute_group(*forbidden, _id()), "access is denied")
+    with patch.dict(os.environ, {"HP_V1_PROJECT": "haxpower-v1-dev"}):
+        denied(frappe.PermissionError, lambda: execution.execute_group(*forbidden, _id()), "access is denied")
+    executor = actors["executor"]
+    frappe.set_user("Administrator")
+    visible_warehouses = frappe.get_all(WAREHOUSE, filters={"company": company, "kind": "Physical"}, pluck="name")
+    for mode, warehouses in ((Mode.SELECTED, visible_warehouses), (Mode.NONE, [])):
+        set_scope(executor, company, mode, warehouses)
+        frappe.db.commit()
+        _as(actors, "executor")
+        denied(frappe.PermissionError, lambda: execution.execute_group(*forbidden, _id()), "access is denied")
+        frappe.set_user("Administrator")
+    set_scope(executor, company, Mode.ALL)
+    frappe.db.set_value("User", executor, "enabled", 0)
+    frappe.db.commit()
+    _as(actors, "executor")
+    denied(frappe.PermissionError, lambda: execution.execute_group(*forbidden, _id()), "access is denied")
+    frappe.set_user("Administrator")
+    frappe.db.set_value("User", executor, "enabled", 1)
+    frappe.db.commit()
+    _as(actors, "executor")
     with connection(read_committed=True):
         original = Facts(company)
         original_movements = original.movements

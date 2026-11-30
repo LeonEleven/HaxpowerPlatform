@@ -1,6 +1,7 @@
 """Exercise the real opening writer at the V1 business fixture scale."""
 
 from collections import defaultdict
+from datetime import timedelta
 from decimal import Decimal
 from time import monotonic
 from unittest.mock import patch
@@ -93,13 +94,28 @@ def run(company, actors, plan, stored):
     require(revoked["state"] == execution.PAUSED, str(revoked))
     _as(actors, "executor")
     denied(f.Error, lambda: write(groups[1], rollback_request), "OPENING_SIGNOFF_REQUIRED")
-    _as(actors, "signer")
-    renewed = signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE)
-    require(renewed["digest"] == plan["digest"] and renewed["state"] == execution.EXECUTING,
-            "renewal changed immutable plan")
+    _as(actors, "authority")
+    grant = signoff.grant_exception(
+        company, _id(), plan["id"], plan["digest"], actors["counter"],
+        expires=(signoff._now().replace(microsecond=0) + timedelta(days=1)).isoformat(), reason=NOTE,
+    )
+    _as(actors, "counter")
+    renewed = signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE, exception=grant["id"])
+    require(renewed["digest"] == plan["digest"] and renewed["state"] == execution.EXECUTING
+            and renewed["method"] == "EXCEPTION", "renewal changed immutable plan or skipped fresh exception")
     _as(actors, "executor")
     realized.append(write(groups[1], rollback_request))
     print(f"Opening scale rollback, recovery and renewed signature: {monotonic() - failed_at:.2f}s", flush=True)
+
+    _as(actors, "authority")
+    signoff.revoke_exception(company, _id(), grant["id"], NOTE)
+    _as(actors, "executor")
+    denied(f.Error, lambda: write(groups[2]), "OPENING_EXCEPTION_REVOKED")
+    _as(actors, "signer")
+    renewed = signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE)
+    require(renewed["digest"] == plan["digest"] and renewed["method"] == "INDEPENDENT",
+            "independent renewal changed immutable plan")
+    _as(actors, "executor")
 
     def lose_response(db):
         commit(db)

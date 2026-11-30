@@ -51,6 +51,10 @@ T0 使用 UTC+8 整秒，原生 SLE `posting_datetime` 按数据库微秒精度�
 
 合成在途场景以正常专项流程拒绝等于原生发出时间的 T0。具权主体批准严格晚于既有基线的新 T0 并独立签核后，实际执行新增源库位 3 件，原始在途保持 5 件，合计为 8。Facts 和库存版本可读取该入账，原始业务历史未变。组回执通过同键及新键重放。 [原生 T0 探针](../dev/v1/container/opening_native_t0_probe.py) · [规模执行探针](../dev/v1/container/opening_execution_probe.py)
 
-本机独立合成站另完成 29 桶场景，其中 2 桶明确实盘零。真实单据保留 60,000 与 50,001 两行并正确归入同一桶。共享同一 Item 和叶 Warehouse 的两个批次与 NO_BATCH 归入同一单据。提前 COMMIT 与永续库存配置漂移已拒绝，同 T0 的后续组、请求冲突和员工流水过滤通过。该次从准备至执行用时 344.47 秒。 [混合批次及原子性探针](../dev/v1/container/opening_execution_probe.py)
+本机独立合成站另完成 29 桶场景，其中 2 桶明确实盘零。真实单据保留 60,000 与 50,001 两行并正确归入同一桶。共享同一 Item 和叶 Warehouse 的两个批次与 NO_BATCH 归入同一单据。提前 COMMIT 与永续库存配置漂移已拒绝，同 T0 的后续组、请求冲突和员工流水过滤通过。该次使用 PC 和 SET，分 3 组提交 28 条原生数量行，新建 27 个批次映射。从准备至执行用时 344.47 秒。 [混合批次及原子性探针](../dev/v1/container/opening_execution_probe.py)
+
+隔离空站安装 0.21.0 通过。另一合成站从 0.20.0 迁移并重复执行，签核、冻结及库存快照一致，其 50 项 Frappe App 集成测试通过。旧签核计划原样审阅，0.21.0 在实际执行事务中拒绝等于原生发出时点的旧 T0。具备 Opening Execute 和 Company ALL 的真实合成员工会话对执行和恢复 RPC 均收到 HTTP 403。
+
+规模探针输出每组的桶数、冲突单元、原生行数、重验及持锁耗时，并核对失败回滚、续签和提交回执。实际耗时及完整 CI 链接保存在 [Draft PR #37 的验收证据](https://github.com/LeonEleven/HaxpowerPlatform/pull/37)。
 
 V1-17C 须独立核对公司全部组回执、精确实物桶、明确零、原始在途及所有实际原生数量。生产配置、实际 T0、员工数量 HTTP、放行及 A01–A19、G01–G12 继续各自验收。 [V1-17 规划](V1-17-REQUIREMENTS.md) · [发布验收](V1-ACCEPTANCE-CHECKLIST.md)
