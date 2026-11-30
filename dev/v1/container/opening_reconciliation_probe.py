@@ -58,9 +58,9 @@ def closed(company, actors, plan, *, count, zeros, physical=None, transit=None, 
     require(sum(row["status"] == "EXPLICIT_ZERO" and not row["native"] for row in rows) == zeros,
             "explicit zero wrote native quantity")
     if physical is not None:
-        require(sum(int(row["actual"]) for row in rows) == physical, "physical quantity drift")
+        require(sum(Decimal(row["actual"]) for row in rows) == physical, "physical quantity drift")
     handoffs = reconcile.read_report(company, report["id"], category="HANDOFFS")["entries"]
-    require(sum(int(row["actual"]["remaining"]) for row in handoffs) == (transit or 0), "transit quantity drift")
+    require(sum(Decimal(row["actual"]["remaining"]) for row in handoffs) == (transit or 0), "transit quantity drift")
     require(all(row["status"] == "MATCHED" for row in handoffs), "transit ownership drift")
     replay = reconcile.reconcile(*args, key)
     require(replay["digest"] == report["digest"] and replay["replay"], "same request did not replay")
@@ -217,14 +217,35 @@ def adverse(company, actors, plan, verified):
             require(report["state"] == reconcile.BLOCKED and report["checks"]["financial_and_repost"]["code"] == code,
                     f"{label} was accepted")
             tested.append((label, ["financial_and_repost"]))
-    with _inserted(company, "GL Entry", [dict(name=_id(), company=outside_company,
-                                              voucher_type="Purchase Invoice", voucher_no=entry["parent"])]):
-        require(reconcile.reconcile(*args, _id())["status"] == "VERIFIED",
-                "unrelated accounting document with a coincident voucher name blocked the target company")
+    duplicate = dict(entry, id=_id())
+    with _inserted(company, signoff.DECISION, [dict(
+        name=duplicate["id"], subject=signoff._subject(company), kind=execution.GROUP, reference=plan["id"],
+        checksum=digest(duplicate), evidence=store.pack(duplicate),
+    )]):
+        report = reconcile.reconcile(*args, _id())
+        require(report["state"] == reconcile.BLOCKED and report["checks"]["group_receipts"]["status"] == "BLOCKED",
+                "duplicate successful group was accepted")
+        tested.append(("duplicate successful group", ["group_receipts"]))
+    with connection(read_committed=True):
+        native_row = dict(frappe.db.get_value(stock_entry.SLE, sle, (
+            "company", "item_code", "warehouse", "voucher_type", "voucher_no", "voucher_detail_no",
+            "posting_datetime", "docstatus",
+        ), as_dict=True))
+    with _inserted(company, stock_entry.SLE, [
+        dict(native_row, name=_id(), actual_qty=amount) for amount in (1, -1)
+    ]):
+        report = reconcile.reconcile(*args, _id())
+        require(report["state"] == reconcile.BLOCKED and report["checks"]["native_quantities"]["status"] == "BLOCKED",
+                "unlinked positive and negative history with zero net quantity was accepted")
+        tested.append(("unlinked zero-net native history", ["native_quantities"]))
     require(_stock_snapshot() == initial, "corruption checks did not restore stock evidence")
     page = reconcile.read_report(company, verified["id"])
     require(page["status"] == "VERIFIED" and not page["latest"]
             and page["current_control_state"] == "RECONCILIATION_BLOCKED", "historical evidence disappeared")
+    with _inserted(company, "GL Entry", [dict(name=_id(), company=outside_company,
+                                              voucher_type="Purchase Invoice", voucher_no=entry["parent"])]):
+        require(reconcile.reconcile(*args, _id())["status"] == "VERIFIED",
+                "unrelated accounting document with a coincident voucher name blocked the target company")
 
     def latest():
         with connection(read_committed=True):
@@ -302,14 +323,59 @@ def restore_verify(fixture):
     require(fresh["status"] == "VERIFIED" and fresh["previous"] == original
             and all(before[field] == after[field] for field in ("metadata", "facts", "entries", "summary")),
             "restored reconciliation does not match frozen and actual facts")
+    for category in reconcile.CATEGORIES:
+        head = reconcile.read_report(company, original, category=category, limit=1)
+        for offset in range(0, head["total"], 100):
+            pages = [reconcile.read_report(company, identity, category=category, offset=offset, limit=100)
+                     for identity in (original, fresh["id"])]
+            require(pages[0]["entries"] == pages[1]["entries"], f"restored {category} differs at {offset}")
+    from hashlib import sha256
+
+    from haxpower_v1.inventory.read.query import Page
+    from haxpower_v1.inventory.read.service import inventory_data
+    from haxpower_v1.reporting import exports
+
+    frappe.set_user(fixture["exporter"])
+    result, _ = inventory_data("ledger", {"company": company, "action": execution.ACTION}, Page.parse(page_size=100))
+    require(result["total"] == fixture["movements"], "restored employee ledger quantity facts differ")
+    _, payload = exports.download(fixture["export"])
+    require(sha256(payload).hexdigest() == fixture["export_digest"], "restored private export bytes differ")
+    denied(frappe.PermissionError, lambda: reconcile.read_report(company, fresh["id"]), "access is denied")
+    frappe.set_user(fixture["executor"])
+    denied(frappe.PermissionError, lambda: execution.execute_group(
+        company, plan["id"], plan["digest"], fixture["first_group"], _id(),
+    ), "access is denied")
     print(f"V1-17C restored evidence: buckets={after['total']} original={before['digest']} "
           f"current={after['digest']} facts={after['facts']['actual']}", flush=True)
+
+
+def prepare_restore(fixture, *, movement_count):
+    from hashlib import sha256
+
+    from haxpower_v1.reporting import exports
+
+    company = fixture["company"]
+    frappe.set_user("Administrator")
+    employee, _ = synthetic_user(_id()[:8], "opening-scale-export", policy.Operation.INVENTORY_READ,
+                                 policy.Operation.EXPORT)
+    set_scope(employee, company, policy.Mode.ALL)
+    frappe.db.commit()
+    with connection(read_committed=True):
+        control = signoff._control(company)
+        completed, _ = signoff._sealed(signoff.DECISION, control.first_group, company, execution.GROUP)
+    frappe.set_user(employee)
+    exported = exports.generate("ledger", {"company": company, "action": execution.ACTION})
+    require(exported["status"] == "Ready" and exported["rows"] == movement_count, "scale export is incomplete")
+    _, content = exports.download(exported["export_id"])
+    return dict(fixture, export=exported["export_id"], exporter=employee, export_digest=sha256(content).hexdigest(),
+                movements=movement_count, first_group=completed["group"], executor=completed["actor"])
 
 
 def query_opening(company, data, movement_count):
     from io import BytesIO
 
     from openpyxl import load_workbook
+    from haxpower_v1.catalog import history
     from haxpower_v1.inventory.read.query import Page
     from haxpower_v1.inventory.read.service import inventory_data, product_data
     from haxpower_v1.reporting import exports
@@ -332,10 +398,11 @@ def query_opening(company, data, movement_count):
             "physical distribution or NO_BATCH projection is missing")
     transit, _ = inventory_data("transit", base, page)
     require(transit["total"] == 0, "physical opening leaked into transit")
-    identifiers = frappe.get_all(IDENTIFIER, filters={"kind": "LEGACY"}, fields=["parent", "value"])
+    identifiers = frappe.get_all(IDENTIFIER, filters={"kind": "LEGACY"}, fields=["parent", "value", "legacy_v1"])
     plans_skus = {row["sku"] for row in data["buckets"].values()}
     sample = next(row for row in identifiers if row.parent in plans_skus)
-    products, _ = product_data({"query": sample.value}, page)
+    historical_code = history.decode(sample.legacy_v1)["value"] if sample.legacy_v1 else sample.value
+    products, _ = product_data({"query": historical_code}, page)
     require(any(row["id"] == sample.parent for row in products["rows"]), "legacy SKU search lost a real opening SKU")
     exported = exports.generate("ledger", base | {"action": execution.ACTION})
     require(exported["status"] == "Ready" and exported["rows"] == movement_count, "opening ledger export lost rows")

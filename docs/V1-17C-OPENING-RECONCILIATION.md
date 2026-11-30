@@ -28,6 +28,8 @@
 
 升级流程使用合并的 0.21.0 App 建立已完成执行的公司，在 0.22.0 迁移及重复迁移后重验封存证据和库存并独立对账。恢复流程在无库存写入的合成站保存数据库、站点配置和公私文件，将同一恢复点恢复至独立数据库，复验历史报告并新建当前对账。工程验证证据记录在任务 Draft PR 及对应 V1 engineering 日志。 [隔离演练入口](../dev/v1/container/rehearsal.py) · [对账探针](../dev/v1/container/opening_reconciliation_probe.py) · [版本锁](../dev/v1/versions.lock.json)
 
+2026-12-01 本机合成 MariaDB 11.8.9 的在途专项报告为 `26e6386c0473aca764121e66b03e695cd7aecf22564a00ac6435b43ccd2f672e`，SHA-256 为 `78811a2b31a32ad6ca29c68a4484b3cf92f432f4b2228ab4c9557eeecaac794d`。报告确认新实物 3 PC、原始合法在途 5 PC 及 `RECONCILED`。数量事务提交成功后注入 COMMIT 回包丢失，恢复和补充日志连接同时不可用。重新连接后核实唯一 COMMITTED 和七次独立 ROLLED_BACK，保留原回执。报告压缩记录 5,344 字节，持守卫至封存前约 0.785 秒。 [Draft PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38)
+
 ## V1-17D 继承
 
 后续演示站沿用合成生成器、主数据迁移、实盘冻结、专项签核、有界分组执行、独立逐桶对账和 `RECONCILED`，再创建受控恢复点。V1-17D 的持久演示环境、演示授权和安全重置由独立任务批准及实现。生产容量、锁窗口、RPO/RTO、实际 T0、岗位和放行继续由对应发布阶段验收。

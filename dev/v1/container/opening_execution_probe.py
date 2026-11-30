@@ -23,7 +23,7 @@ def run(company, actors, plan, stored):
     require(len(groups) > 2 and len(data["buckets"]) == 1000, "unexpected scale grouping")
     _as(actors, "executor")
     args = company, plan["id"], plan["digest"]
-    from opening_reconciliation_probe import closed, reconciler
+    from opening_reconciliation_probe import closed, prepare_restore, reconciler
     from haxpower_v1.opening_inventory.reconciliation import reconcile
 
     reconciler(company, actors)
@@ -186,7 +186,7 @@ def run(company, actors, plan, stored):
               f"elapsed={monotonic()-started:.2f}s. Per-bucket quantities and durable facts verified.", flush=True)
     fixture = closed(company, actors, plan, count=1000, zeros=44)
     print(f"V1-17C scale execution and reconciliation: {monotonic()-started:.2f}s", flush=True)
-    return fixture
+    return prepare_restore(fixture, movement_count=rows)
 
 
 def small(company, actors, plan, stored, *, partial=False):
