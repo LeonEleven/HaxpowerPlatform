@@ -163,3 +163,7 @@ ERPNext SLE、Bundle、Batch、Bin 与轻量操作日志共同用于数量验证
 ## V1-16C 期初库存准备
 
 期初预览、清洗和冻结读取 ERPNext 位置及批次映射证据。正式位置主数据准备走既有授权服务。V1-17 负责专项签核后的原生数量执行。原生 Material Receipt 加 Opening 标记为优先验证候选。按 B12 核对保护配置、统一 T0、显式零估值和精确数量，发现非预期财务流水须回滚。现有合成执行路径保留 `require_fixture` 边界。 [期初库存契约](V1-16C-OPENING-INVENTORY.md) · [V1-17 需求与规划](V1-17-REQUIREMENTS.md)
+
+## V1-17B 原生期初
+
+使用 Stock Entry 的 Material Receipt、Opening 标记、显式零估值与精确签核 T0。T0 必须晚于原始合法公司原生历史。同 Item 和原生叶仓的各批次全部归入一张单据。原生重估和事务守卫继续执行。后续正式普通业务须验证晚于期初的记账策略以及同秒并发行为。 [原生执行证据](V1-17B-OPENING-EXECUTION.md)

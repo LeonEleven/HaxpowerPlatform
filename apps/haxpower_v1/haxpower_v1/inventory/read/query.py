@@ -9,6 +9,7 @@ from ...access import policy
 from ...catalog import validation
 from ...catalog.dto import ACTIVE
 from ...catalog.read import label, rows
+from ...opening_inventory import ACTION as OPENING
 from ...warehouse.persistence import LOCATION, WAREHOUSE
 
 PRODUCT_FILTERS = frozenset({"query", "category", "brand", "sku_code", "attributes"})
@@ -18,7 +19,7 @@ DOCUMENT_FILTERS = (PERIOD_FILTERS - {"include_zero"}) | {"action", "document_nu
 MOVEMENT_FILTERS = DOCUMENT_FILTERS | {"direction"}
 ACTIONS = frozenset({
     "Material Receipt", "Material Issue", "Material Transfer", "Receive Transfer", "Return Transfer",
-    "Stock Count", "Correct Effective Inventory",
+    "Stock Count", "Correct Effective Inventory", OPENING,
 })
 
 

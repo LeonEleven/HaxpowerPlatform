@@ -22,14 +22,21 @@ NATIVE_LINK = "HP V1 Operation Native Link"
 FIXTURE = Path(__file__).resolve().parent / "fixtures/app-0.1.0"
 
 
-def inspect(action, target):
+def inspect(action, target, *, payload=None):
     try:
-        output = run(PYTHON, "/opt/hp-v1/probe.py", action, target, cwd=SITES, capture=True)
+        output = run(PYTHON, "/opt/hp-v1/probe.py", action, target, cwd=SITES, capture=True,
+                     input_text=json.dumps(payload) if payload is not None else None)
     except subprocess.CalledProcessError as error:
         print(redact((error.stdout or "") + (error.stderr or "")), file=sys.stderr, flush=True)
         raise
     if action == "snapshot":
         return json.loads(output)
+    if action == "opening-native-t0-historical":
+        marker = "OPENING_LEGACY_FIXTURE="
+        lines = output.splitlines()
+        encoded, = [line.removeprefix(marker) for line in lines if line.startswith(marker)]
+        print("\n".join(line for line in lines if not line.startswith(marker)), flush=True)
+        return json.loads(encoded)
     if output:
         print(output.strip(), flush=True)
 
@@ -262,6 +269,8 @@ def integration():
     rehearse_upgrade(clean_with_stock)
     inspect("opening-signoff", SITE)
     inspect("opening-signoff-multi", SITE)
+    inspect("opening-native-t0", SITE)
+    inspect("opening-execution-small", SITE)
     inspect("master-migration-scale", SITE)
 
 
@@ -293,6 +302,7 @@ def rehearse_upgrade(clean):
             formal = Path(path) / "v1-16a/apps/haxpower_v1"
             master = Path(path) / "v1-16b/apps/haxpower_v1"
             opening = Path(path) / "v1-16c/apps/haxpower_v1"
+            signoff = Path(path) / "v1-17a/apps/haxpower_v1"
             deploy_app(fixture=baseline)
             version = run(PYTHON, "-c", "import haxpower_v1; print(haxpower_v1.__version__)", capture=True)
             require(version.strip() == "0.16.0", "expected the merged V1-15 app")
@@ -374,17 +384,28 @@ def rehearse_upgrade(clean):
             inspect("opening-upgrade-baseline", UPGRADE)
             frozen_state = inspect("snapshot", UPGRADE)
             require(frozen_state["opening"], "V1-16C freeze evidence missing from upgrade baseline")
+            deploy_app(fixture=signoff)
+            require(run(PYTHON, "-c", "import haxpower_v1; print(haxpower_v1.__version__)", capture=True).strip()
+                    == "0.20.0", "expected the merged V1-17A app")
+            site_command("migrate", target=UPGRADE)
+            upgraded = inspect("snapshot", UPGRADE)
+            verify_opening_upgrade(upgraded, frozen_state, 4)
+            inspect("opening-recovered", UPGRADE)
+            record("V1-17A upgraded from merged V1-16C; frozen evidence and stock preserved", upgraded)
+            fixture = inspect("opening-native-t0-historical", UPGRADE)
+            signed = inspect("snapshot", UPGRADE)
         finally:
             deploy_app()
 
     check_bench()
     site_command("migrate", target=UPGRADE)
     upgraded = inspect("snapshot", UPGRADE)
-    verify_opening_upgrade(upgraded, frozen_state, 4)
-    inspect("opening-recovered", UPGRADE)
-    record("V1-17A upgraded from merged V1-16C; frozen evidence and stock preserved", upgraded)
+    require(upgraded == signed, "0.21.0 upgrade changed sealed plans or inventory facts")
     repeat_migration(UPGRADE, upgraded)
     verify_upgraded_workflows(clean)
+    inspect("opening-execution-upgrade", UPGRADE, payload=fixture)
+    populated = inspect("snapshot", UPGRADE)
+    repeat_migration(UPGRADE, populated)
 
 
 def verify_opening_upgrade(after, before, added):

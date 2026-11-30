@@ -300,7 +300,7 @@ def exclusions_and_handoffs(data, locations, buckets):
     return handoffs
 
 
-def stock_baseline(company, locations, handoffs, t0):
+def stock_baseline(company, locations, handoffs, *, execution=None):
     """Allow clean history or fully reconciled stock funding an identified transit handoff."""
     try:
         facts = Facts(company)
@@ -326,14 +326,17 @@ def stock_baseline(company, locations, handoffs, t0):
             "handoff": outcome,
             "line": {key: str(value) if isinstance(value, datetime) else value for key, value in line.items()},
         }
-    f.require(all(not quantity or bucket.location_id == facts.transit_location
-                  for bucket, quantity in facts.balances.items()), "OPENING_COMPANY_EXISTING_PHYSICAL_STOCK")
+    expected_physical = execution.physical if execution else {}
+    f.require({bucket: quantity for bucket, quantity in facts.balances.items()
+               if quantity and bucket.location_id != facts.transit_location} == expected_physical,
+              "OPENING_COMPANY_EXISTING_PHYSICAL_STOCK")
     expected_funding = defaultdict(Decimal)
     effective = set()
     for movement in movements:
         effective.add(movement.operation)
+        if execution and movement.operation in execution.operations:
+            continue
         bucket = movement.bucket
-        f.require(movement.date.replace(tzinfo=BUSINESS_TZ) <= t0, "OPENING_COMPANY_HISTORY_AFTER_T0")
         if movement.action == approval.RECEIPT and movement.quantity > 0:
             expected_funding[bucket.location_id, bucket.sku_id, bucket.batch_id] += movement.quantity
         elif movement.action == stock_entry.TRANSFER and movement.operation in operations:
@@ -345,7 +348,8 @@ def stock_baseline(company, locations, handoffs, t0):
         f"""SELECT o.name FROM `tab{stock.LOG}` o JOIN `tab{stock.DOCUMENT}` d ON o.document_id=d.name
             WHERE d.company=%s AND o.status='Effective' FOR UPDATE""", (company,), pluck=True,
     )
-    f.require(set(logged) == effective, "OPENING_COMPANY_NATIVE_HISTORY")
+    f.require(set(logged) == effective and (not execution or execution.operations <= effective),
+              "OPENING_COMPANY_NATIVE_HISTORY")
     other = (
         ("Purchase Receipt", {}), ("Delivery Note", {}),
         ("Purchase Invoice", {"update_stock": 1}), ("Sales Invoice", {"update_stock": 1}),
@@ -358,11 +362,11 @@ def stock_baseline(company, locations, handoffs, t0):
     # canceled rows, unlinked bundles, orphan Bins and valuation/financial side effects.
     entries = {tuple(row) for rows in facts.entries.values() for row in rows}
     native_sles = frappe.db.get_values(
-        "Stock Ledger Entry", {"company": company}, ("name", "valuation_rate", "stock_value"),
+        "Stock Ledger Entry", {"company": company}, ("name", "valuation_rate", "stock_value", "posting_datetime"),
         order_by="name", for_update=True,
     )
     f.require({row[0] for row in native_sles} == {row[0] for row in entries}
-              and not any(row[1] or row[2] for row in native_sles), "OPENING_COMPANY_NATIVE_HISTORY")
+              and not any(row[1] or row[2] or row[3] is None for row in native_sles), "OPENING_COMPANY_NATIVE_HISTORY")
     parents = {row[4] for row in entries}
     bundles = {row[2] for row in entries}
     for doctype, expected in (("Stock Entry", parents), ("Stock Reconciliation", set())):
@@ -378,7 +382,11 @@ def stock_baseline(company, locations, handoffs, t0):
         table, {"company": company, "voucher_type": ("in", ["Stock Entry", "Stock Reconciliation"])},
     ) for table in financial), "OPENING_COMPANY_NATIVE_HISTORY")
     if parents:
-        f.require(not frappe.db.exists("Stock Entry", {"name": ("in", sorted(parents)), "is_opening": "Yes"})
+        marked_opening = set(frappe.db.get_values(
+            "Stock Entry", {"name": ("in", sorted(parents)), "is_opening": "Yes"},
+            "name", pluck=True, for_update=True,
+        ))
+        f.require(marked_opening == (execution.parents if execution else set())
                   and not any(frappe.db.exists(table, {"voucher_no": ("in", sorted(parents))})
                               for table in financial), "OPENING_COMPANY_NATIVE_HISTORY")
     bins = frappe.db.sql(
@@ -396,5 +404,13 @@ def stock_baseline(company, locations, handoffs, t0):
         "status": ("in", [approval.PENDING, approval.READY, "Draft"]),
     }, "name", pluck=True, for_update=True)
     f.require(not dispatched, "OPENING_COMPANY_TRANSIT_UNACCOUNTED")
+    if execution:
+        entries = {row for row in entries if row[4] not in execution.parents}
+        bins = execution.original_bins(bins)
+    history_names = {row[0] for row in entries}
+    timing = [(row[0], row[3]) for row in native_sles if row[0] in history_names]
+    latest = max((date for _, date in timing), default=None)
     return dict(handoffs=evidence, native_history=master.digest(sorted(entries)),
-                bins=master.digest([[str(value) for value in row] for row in bins]))
+                bins=master.digest([[str(value) for value in row] for row in bins]),
+                native_timing=master.digest([[name, date.isoformat()] for name, date in timing]),
+                native_latest=latest.replace(tzinfo=BUSINESS_TZ).isoformat(timespec="microseconds") if latest else None)

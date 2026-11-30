@@ -142,10 +142,10 @@ def _round_trip(company, plan):
         return stored, checksum
 
 
-def run(site, company, actors, verified, *, scale=False):
+def run(site, company, actors, verified, *, scale=False, execute_small=False):
     """Use the production V1-16C workflow's sealed data and real test users."""
     started = monotonic()
-    t0 = _now() + timedelta(minutes=20)
+    t0 = _now() + (timedelta(seconds=-1) if scale or execute_small else timedelta(minutes=20))
     _configure(t0)
     _users(company, actors)
     if not scale:
@@ -201,7 +201,7 @@ def run(site, company, actors, verified, *, scale=False):
         raise ValueError(f"Opening plan blocked by {error}, dimensions={checks}") from error
     planning = monotonic() - elapsed
     lock_window = monotonic() - acquired[0]
-    require(plan["t0"] == "FUTURE", "future T0 was not identified")
+    require(plan["t0"] == ("REACHED" if scale or execute_small else "FUTURE"), "wrong T0 readiness")
     stored, checksum = _round_trip(company, plan)
     require(checksum == plan["digest"], "plan digest did not round-trip")
     require(signoff.create_plan(company, request, approved["id"]) == plan, "plan replay changed")
@@ -222,9 +222,17 @@ def run(site, company, actors, verified, *, scale=False):
         company, _id(), plan["id"], plan["digest"], NOTE,
     )
     require(receipt["method"] == "INDEPENDENT", "normal signoff did not record independent actor")
+    if execute_small:
+        from opening_execution_probe import small
+
+        small(company, actors, plan, stored)
+        return
     if scale:
         require(_stock_snapshot() == before, "scaled signoff altered quantity or business facts")
         _report(plan, stored, started, planning, lock_window, scale=True)
+        from opening_execution_probe import run as execute_scale
+
+        execute_scale(company, actors, plan, stored)
         return
     if plan["groups"]:
         _as(actors, "executor")
@@ -424,6 +432,26 @@ def multi(site):
                 doctype=signoff.CONTROL, subject="Synthetic forgery", scope_kind="COMPANY",
             ).insert(ignore_permissions=True), "access is denied")
         require(_stock_snapshot() == before, "multi-task signoff altered existing quantity and operation facts")
+        from haxpower_v1.opening_inventory import execution
+        _as(actors, "executor")
+        request = _id()
+        from opening_recovery_probe import abandon, interrupt_commit
+
+        args = company, plan["id"], plan["digest"], execution.ZERO
+        abandon(args, request, "before_stock_transaction")
+        denied(f.Error, lambda: execution.execute_group(*args, _id()), "OPENING_COMMIT_RECOVERY_REQUIRED")
+        absent = execution.recover_group(*args, request)
+        require(absent["group_status"] == "NOT_COMMITTED" and absent["can_execute"], str(absent))
+        interrupt_commit(args, request, phase="stock", committed=True, recovery_unavailable=True)
+        zero = execution.recover_group(*args, request)
+        require(zero["group_status"] == "COMMITTED" and zero["receipt"]["status"] == execution.COMPLETE
+                and zero["receipt"]["document"] is None, "zero initialization lacked durable replay evidence")
+        _as(actors, "authority")
+        denied(f.Error, lambda: signoff.approve_t0(
+            company, _id(), [first, second], t0.isoformat(), approval_reference=NOTE, movement_control=NOTE,
+            held_since=t0.isoformat(), confirmations={},
+        ), "OPENING_INITIALIZATION_ALREADY_STARTED")
+        require(_stock_snapshot() == before, "zero completion changed native or domain stock facts")
         from haxpower_v1.warehouse import service as warehouse
         frappe.set_user("Administrator")
         parent = frappe.db.get_value("HP V1 Warehouse", {"company": company, "kind": "Physical"}, "name")
@@ -607,6 +635,26 @@ def verify_handoff(company, locations, first, actors, *verified):
         signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE)
         signoff.revoke(company, _id(), plan["id"], plan["digest"], NOTE)
 
-    require(_stock_snapshot() == before, "transit signoff or rejection altered quantity facts")
+    from haxpower_v1.opening_inventory import execution
+
+    _as(actors, "authority")
+    reference = references[0]
+    reached = _now() - timedelta(seconds=1)
+    confirmation = {reference["task"]: {"Synthetic receiving custodian": {
+        "user": actors["counter"], "evidence": NOTE,
+    }}}
+    approved = signoff.approve_t0(
+        company, _id(), [reference, emptied], reached.isoformat(), approval_reference=NOTE,
+        movement_control=NOTE, held_since=reached.isoformat(), confirmations=confirmation,
+    )["id"]
+    _as(actors, "signer")
+    plan = signoff.create_plan(company, _id(), approved)
+    signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE)
+    _as(actors, "executor")
+    empty = execution.execute_group(company, plan["id"], plan["digest"], execution.ZERO, _id())
+    require(empty["status"] == execution.COMPLETE and empty["document"] is None,
+            "transit-only initialization produced a native voucher")
+    require(_stock_snapshot() == before, "transit signoff or zero initialization altered quantity facts")
+    _as(actors, "freezer")
     print("P1-01 real HANDOFF freezes: invalid line denied in V1-16C, duplicate company ownership blocked, "
           "valid handoffs with and without legacy ID signed; P2-01 sealed transit page verified.", flush=True)

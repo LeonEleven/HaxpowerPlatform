@@ -12,6 +12,17 @@ from .stock_entry import (
 
 
 def post(plan, *, rate, allow_gl):
+    return _post(plan, rate=rate, allow_gl=allow_gl)
+
+
+def post_opening(plan, permit):
+    from ...opening_inventory.execution import require_permit
+
+    require_permit(permit, plan)
+    return _post(plan, rate=0, allow_gl=False, opening=permit)
+
+
+def _post(plan, *, rate, allow_gl, opening=None):
     if not _native_orm_active.get():
         raise StockError("STOCK_ADAPTER_SIDE_EFFECT")
     legs = tuple(posting_legs(plan))
@@ -24,16 +35,19 @@ def post(plan, *, rate, allow_gl):
         raise StockError("RECEIPT_NATIVE_CONFIGURATION")
     before = _balances(company, {(leg.item, leg.warehouse) for leg in legs})
     before_batch = _batch_totals({leg.batch for leg in legs})
-    now = now_datetime()
+    now = opening.posting_at if opening else now_datetime()
     accounts = frappe.db.get_value(
         "Company", company, ("enable_perpetual_inventory", "stock_adjustment_account", "cost_center"),
         as_dict=True, for_update=True,
     )
+    if opening and accounts.enable_perpetual_inventory:
+        raise StockError("OPENING_NATIVE_FINANCIAL_NOT_ALLOWED")
     if accounts.enable_perpetual_inventory and (not accounts.stock_adjustment_account or not accounts.cost_center):
         raise StockError("RECEIPT_VALUATION_CONFIGURATION")
     entry = frappe.get_doc(
         doctype=ENTRY, stock_entry_type=PURPOSE, purpose=PURPOSE, company=company,
         naming_series="MAT-STE-.YYYY.-", posting_date=now.date(), posting_time=now.time(), set_posting_time=1,
+        is_opening="Yes" if opening else "No",
     )
     for leg in legs:
         entry.append("items", {
@@ -44,7 +58,9 @@ def post(plan, *, rate, allow_gl):
             "expense_account": accounts.stock_adjustment_account if accounts.enable_perpetual_inventory else None,
             "cost_center": accounts.cost_center if accounts.enable_perpetual_inventory else None,
         })
-    scope = Posting(frappe.session.user, plan.command.document_id, company, entry, legs, {}, {})
+    if opening:
+        opening.entry = entry
+    scope = Posting(frappe.session.user, plan.command.document_id, company, entry, legs, {}, {}, opening=opening)
     token = _scope.set(scope)
     try:
         entry.insert(ignore_permissions=True)
