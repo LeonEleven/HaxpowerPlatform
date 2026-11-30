@@ -13,6 +13,7 @@ from frappe.utils import now_datetime
 from ..access import policy
 from ..catalog.persistence import SPECIFICATION
 from ..inventory.operations.dto import StockError
+from ..inventory.guard import lock_stock_writes
 from ..inventory.operations.transaction import connection
 from ..reporting import private_files
 from . import catalog, formats, plan, reconciliation, snapshots, store, xlsx
@@ -267,6 +268,7 @@ def upload(source, dataset, uploads, *, task_id=None, expected_version=None, com
     pending = []
     try:
         with connection(read_committed=True) as db:
+            lock_stock_writes()
             _authorize(OP.MIGRATION_OPERATE, lock=True)
             _catalog_lock()
             if task_id:
@@ -297,6 +299,7 @@ def _current(task, version, *, allow_completed=False):
 def revise(task_id, expected_version, decisions):
     """Append an edited preview. Decisions in this call replace earlier decisions."""
     with connection(read_committed=True) as db:
+        lock_stock_writes()
         _authorize(OP.MIGRATION_REVIEW, lock=True)
         _catalog_lock()
         task = store.record(store.TASK, _valid_id(task_id), lock=True)
@@ -548,6 +551,7 @@ def _apply(task, version, group, results, approved):
 
 def _execute(task_id, version, requested, seen, cache):
     with connection(read_committed=True) as db:
+        lock_stock_writes()
         _authorize(OP.MIGRATION_EXECUTE, lock=True)
         _catalog_lock()
         task = store.record(store.TASK, _valid_id(task_id), lock=True)

@@ -273,3 +273,9 @@ V1-16B PR #32 架构复审补充了逐字段差异决定、`complete_snapshot` �
 0.19.0 提供 `opening_inventory.service` 后端工作流及 `verify_frozen(task, version)`。验证成功返回摘要和可引用清单，其余状态显式区分历史替代、证据损坏和依赖变化。期初数量写入仍由 V1-17 专项实施。 [期初库存契约](V1-16C-OPENING-INVENTORY.md)
 
 期初模板第 2 版核对工作簿版本、任务版本与稳定盘点行键。来源排除另经 `review_exclusions` 记录实物结论。`verify_frozen` 的 `VALID` 表示调用时、明确库位范围内的准备证据有效，返回专项交接数及公司就绪未评估状态。V1-17 须在正式执行事务和锁内重验签核、版本、摘要、授权及依赖，分组续跑时还须核对本期合法新建的批次映射。
+
+## V1-17A 公司期初专项签核
+
+可信后端使用 `opening_inventory.signoff` 创建计划、查询分维度准备结果及处理签核、例外和撤销。执行资格使用调用方的同一 READ COMMITTED 事务与共享库存守卫。服务未注册为 HTTP 方法。 [专项签核契约](V1-17A-OPENING-SIGNOFF.md)
+
+`review_plan(company, identity, checksum, category=..., offset=0, limit=50)` 按精确计划摘要提供公司级只读审阅。支持 `BUCKETS`、`COUNT_LINES`、`DISPOSITIONS`、`COVERAGE`、`HANDOFFS`、`GROUPS`。返回稳定分页、封存证据及当前或历史计划状态。证据来源和字段权限见 [独立签核审阅](V1-17A-OPENING-SIGNOFF.md#独立签核审阅)。

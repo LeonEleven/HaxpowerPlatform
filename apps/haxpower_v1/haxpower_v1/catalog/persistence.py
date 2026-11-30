@@ -50,6 +50,9 @@ def require_site_operator():
 
 @contextmanager
 def catalog_write(*, parameters=False):
+    from ..inventory.guard import lock_stock_writes
+
+    lock_stock_writes()
     require_catalog_permission(parameters=parameters, locked=True)
     # Serialize catalog writes until the caller's transaction ends. Validate against
     # current reads after obtaining the lock, including when the caller has read before.

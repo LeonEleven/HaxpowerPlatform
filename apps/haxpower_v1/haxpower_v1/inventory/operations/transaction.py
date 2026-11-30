@@ -33,6 +33,7 @@ def connection(*, read_committed=False, snapshot=False):
             # ERPNext uses ordinary reads for availability and valuation. Refresh
             # those reads after waiting on the shared stock-write lock.
             database.sql("SET TRANSACTION ISOLATION LEVEL READ COMMITTED")
+            database.hp_read_committed = True
         if snapshot:
             database.sql("SET SESSION max_statement_time = 20")
             database.sql("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")

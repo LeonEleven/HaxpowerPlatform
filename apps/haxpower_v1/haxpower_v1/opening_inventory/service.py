@@ -10,7 +10,6 @@ import frappe
 from frappe.utils import now_datetime
 
 from ..access import policy
-from ..adapters.erpnext import warehouse as native
 from ..inventory.batch.dto import BatchError
 from ..inventory.guard import lock_stock_writes
 from ..inventory.operations.dto import StockError
@@ -93,6 +92,7 @@ def _replay(task, key, checksum, operation, *, raw):
 @contextmanager
 def _change(task, expected, request_id, action, payload, operation, states, *, raw=False, check_targets=False):
     with store.transaction() as pending:
+        lock_stock_writes()
         authorize(operation, locked=True)
         task = policy._record_id(task)
         header = store.record(store.TASK, task, lock=True)
@@ -126,6 +126,7 @@ def create(request_id, company, locations, mode, *, dataset=None, source_company
     task = policy._record_id(request_id)
     request = _request(task, request_id, "create", [company, sorted(locations), mode, dataset, source_company])
     with store.transaction():
+        lock_stock_writes(company)
         authorize(PREPARE, locked=True)
         scope = policy._scope(company=company, locked=True)
         if not scope or source_company and scope.mode != policy.Mode.ALL:
@@ -137,8 +138,6 @@ def create(request_id, company, locations, mode, *, dataset=None, source_company
             replay = _replay(task, *request, PREPARE, raw=True)
             f.require(replay, FILE_DAMAGE)
             return replay
-        if not native._company(company, locked=True):
-            policy.deny()
         resolved = policy.lock_execution_locations(company, locations)
         data = dict(task=task, company=company, mode=mode, dataset=dataset, source_company=source_company,
                     locations={key: row.warehouse for key, row in resolved.items()}, prepared=_actor(),
@@ -697,44 +696,57 @@ def download(task, file_id):
         return item["name"], store.read_file(item)
 
 
+def _frozen_in_transaction(task, version, header):
+    """Verify sealed evidence on the caller's READ COMMITTED connection under the stock guard."""
+    try:
+        anchor = store.open_seal(header)
+        data = _version(task, version)
+        f.require(header.name == task and all(data[key] == anchor[key] for key in (
+            "company", "locations", "source_company", "mode",
+        )), FILE_DAMAGE)
+    except (f.Error, KeyError):
+        return "EVIDENCE_DAMAGED", None
+    if data["state"] != "FROZEN":
+        return "NOT_FROZEN", None
+    try:
+        _verify_files(data)
+        approved = _version(task, data["frozen"]["approved_version"])
+        f.require(approved["id"] == data["parent"] and approved["state"] == "APPROVED"
+                  and data["sequence"] == approved["sequence"] + 1
+                  and approved["review"] == data["review"]
+                  and all(approved[key] == data[key] for key in (
+                      "company", "locations", "files", "sources", "dispositions", "coverage", "counts",
+                  )) and approved.get("source_coverage") == data.get("source_coverage"), FILE_DAMAGE)
+    except (f.Error, KeyError, frappe.PermissionError):
+        return "EVIDENCE_DAMAGED", None
+    if header.current_version != version:
+        return "SUPERSEDED", None
+    if "source_coverage" not in data["review"]:
+        return "REVIEW_REQUIRED", None
+    if not _review_current(data):
+        return "DEPENDENCIES_CHANGED", None
+    return "VALID", data
+
+
 def verify_frozen(task, version):
     """Return an eligible manifest only for the current intact frozen revision."""
     with connection(read_committed=True):
+        authorize(FREEZE)
+        lock_stock_writes()
         authorize(FREEZE, locked=True)
         task = policy._record_id(task)
         header = store.record(store.TASK, task, lock=True)
         anchor = store.open_seal(header)
         grants = _access(anchor, FREEZE, raw=True, locked=True)
-        try:
-            data = _version(task, version)
-        except f.Error:
-            return {"status": "EVIDENCE_DAMAGED"}
-        if data["state"] != "FROZEN":
-            return {"status": "NOT_FROZEN"}
-        try:
-            _verify_files(data)
-            approved = _version(task, data["frozen"]["approved_version"])
-            f.require(approved["id"] == data["parent"] and approved["state"] == "APPROVED"
-                      and approved["review"] == data["review"]
-                      and all(approved[key] == data[key] for key in (
-                          "company", "locations", "files", "sources", "dispositions", "coverage", "counts",
-                      )) and approved.get("source_coverage") == data.get("source_coverage"), FILE_DAMAGE)
-        except (f.Error, KeyError, frappe.PermissionError):
-            return {"status": "EVIDENCE_DAMAGED"}
-        if header.current_version != version:
-            return {"status": "SUPERSEDED"}
-        if "source_coverage" not in data["review"]:
-            return {"status": "REVIEW_REQUIRED"}
-        lock_stock_writes()
-        if not _review_current(data):
-            return {"status": "DEPENDENCIES_CHANGED"}
-        # Uploaded worksheets have their own reviewer and download checks.
+        status, data = _frozen_in_transaction(task, version, header)
+        if status != "VALID":
+            return {"status": status}
         # The digest binds the full sealed record, including withheld evidence.
         manifest = {key: value for key, value in data.items() if key != "uploads"}
         if OP.PRODUCT_READ not in grants:
             manifest["review"] = {key: value for key, value in data["review"].items() if key != "template_product"}
             manifest["review"]["groups"] = _restrict_group_products(data["review"]["groups"])
-        return {"status": "VALID", "digest": digest(data), "manifest": manifest,
+        return {"status": status, "digest": digest(data), "manifest": manifest,
                 "coverage": {"scope": data["scope_kind"], "locations": sorted(data["locations"]),
                              "handoff_count": len(data["review"]["handoffs"]),
                              "company_readiness": "NOT_EVALUATED"}}

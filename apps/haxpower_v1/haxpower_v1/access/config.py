@@ -42,6 +42,9 @@ class WarehouseAccess(Document):
 
 def set_scope(user, company, mode: Mode, warehouse_ids=()):
     require_access_operator()
+    from ..inventory.guard import lock_stock_writes
+
+    lock_stock_writes()
     # Lock the user so two operators cannot race to create its first policy.
     if not frappe.db.get_value("User", user, for_update=True):
         frappe.throw("Unknown employee.")

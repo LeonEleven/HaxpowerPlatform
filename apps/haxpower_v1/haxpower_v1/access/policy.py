@@ -25,6 +25,10 @@ class Operation(StrEnum):
     OPENING_COUNT = "Opening Count"
     OPENING_REVIEW = "Opening Review"
     OPENING_FREEZE = "Opening Freeze"
+    OPENING_SIGNOFF = "Opening Signoff"
+    OPENING_EXECUTE = "Opening Execute"
+    OPENING_EXCEPTION_AUTHORIZE = "Opening Exception Authorize"
+    OPENING_T0_APPROVE = "Opening T0 Approve"
     WAREHOUSE_READ = "Warehouse Read"
     WAREHOUSE_MAINTAIN = "Warehouse Maintain"
     INVENTORY_READ = "Inventory Read"
@@ -52,15 +56,16 @@ def deny():
     frappe.throw("Haxpower access is denied.", frappe.PermissionError)
 
 
-def active_actor(*, locked=False):
-    user = frappe.session.user
-    if not user or user == "Guest" or not frappe.db.get_value("User", user, "enabled", for_update=locked):
+def active_actor(*, locked=False, user=None):
+    user = frappe.session.user if user is None else user
+    row = frappe.db.get_value("User", user, ("name", "enabled"), for_update=locked) if user and user != "Guest" else None
+    if not row or row[0] != user or not row[1]:
         deny()
     return user
 
 
-def granted_operations(*, locked=False):
-    actor = active_actor(locked=locked)
+def granted_operations(*, locked=False, user=None):
+    actor = active_actor(locked=locked, user=user)
     assignments = frappe.qb.DocType("Has Role")
     roles = frappe.qb.DocType("Role")
     query = (
@@ -85,8 +90,8 @@ def _selected_warehouses(scope, *, locked=False):
     }, "warehouse", pluck=True, for_update=locked)
 
 
-def _scope(*, company=None, locked=False):
-    scope = frappe.db.get_value(SCOPE, {"user": active_actor(locked=locked)}, ("name", "company", "mode"),
+def _scope(*, company=None, locked=False, user=None):
+    scope = frappe.db.get_value(SCOPE, {"user": active_actor(locked=locked, user=user)}, ("name", "company", "mode"),
                                 as_dict=True, for_update=locked)
     if scope and scope.mode in (Mode.ALL, Mode.SELECTED) and (company is None or scope.company == company):
         return scope

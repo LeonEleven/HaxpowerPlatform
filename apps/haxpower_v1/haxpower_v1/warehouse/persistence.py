@@ -31,6 +31,9 @@ def require_system_operator():
 
 @contextmanager
 def warehouse_write():
+    from ..inventory.guard import lock_stock_writes
+
+    lock_stock_writes()
     # Serialize V1 master data changes, including writes that mutate the
     # ERPNext nested set. The database lock lasts until the caller commits.
     if not frappe.db.get_value("DocType", WAREHOUSE, for_update=True):

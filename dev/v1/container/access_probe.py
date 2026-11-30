@@ -160,7 +160,9 @@ def verify_http(site):
     all_user = synthetic_user(run_id, "all", Operation.WAREHOUSE_READ, Operation.INVENTORY_READ)
     selected = synthetic_user(run_id, "selected", Operation.WAREHOUSE_READ, Operation.TRANSFER, Operation.PRODUCT_READ)
     operator = synthetic_user(run_id, "operator", Operation.WAREHOUSE_MAINTAIN, Operation.RECEIVE, Operation.ISSUE,
-                              Operation.COUNT, Operation.CORRECTION_APPROVE)
+                              Operation.COUNT, Operation.CORRECTION_APPROVE,
+                              Operation.OPENING_SIGNOFF, Operation.OPENING_EXECUTE,
+                              Operation.OPENING_EXCEPTION_AUTHORIZE, Operation.OPENING_T0_APPROVE)
     approver = synthetic_user(run_id, "approver", Operation.APPROVE, Operation.WAREHOUSE_READ)
     empty = synthetic_user(run_id, "empty", Operation.WAREHOUSE_READ)
     absent = synthetic_user(run_id, "absent", Operation.WAREHOUSE_READ)
@@ -361,6 +363,15 @@ def verify_http(site):
             *((f"correction {method} internal RPC", "POST",
                f"/api/method/haxpower_v1.inventory.corrections.service.{method}", {"force": True})
               for method in ("eligibility", "save_draft", "submit", "approve", "history", "close_review")),
+            *((f"opening {doctype} REST list", "GET", f"/api/resource/{quote('HP V1 Opening ' + doctype, safe='')}", None)
+              for doctype in ("Control", "Plan", "Decision")),
+            ("opening Control REST create", "POST", "/api/v2/document/HP%20V1%20Opening%20Control",
+             {"subject": company, "state": "RELEASED"}),
+            ("opening Decision Desk write", "POST", "/api/method/frappe.desk.form.save.savedocs",
+             {"doc": frappe.as_json({"doctype": "HP V1 Opening Decision", "kind": "SIGN"}), "action": "Save"}),
+            *((f"opening {method} internal RPC", "POST", f"/api/method/haxpower_v1.opening_inventory.signoff.{method}", {})
+              for method in ("approve_configuration", "approve_t0", "create_plan", "review_plan", "sign",
+                             "grant_exception", "revoke_exception", "execution_readiness")),
             ("operation trace internal RPC", "POST", "/api/method/haxpower_v1.inventory.operations.trace.detail", {}),
             ("internal transfer submission", "POST", "/api/method/haxpower_v1.inventory.transfer.service.submit", {}),
             ("native Workflow action", "POST", "/api/method/frappe.model.workflow.apply_workflow",
