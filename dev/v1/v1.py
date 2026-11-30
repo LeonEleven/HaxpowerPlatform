@@ -33,6 +33,7 @@ UPGRADE_BASELINES = {
     "v1-16b": "342dc09fcaaddad8116ba2a8cd106ed2210a469f",
     "v1-16c": "4f3aaee62c66312f6e19324c1b8dc5efef60d91f",
     "v1-17a": "c5266597807eca269d3f732c3a03366ddaad076b",
+    "v1-17b": "525e3e951533aaf234c69d2d15464533bb645d36",
 }
 TOOLS = HERE / "container"
 OWNER = "org.haxpower.v1.checkout"

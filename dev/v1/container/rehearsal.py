@@ -10,7 +10,7 @@ import sys
 import tarfile
 from tempfile import TemporaryDirectory
 
-from bench import (BENCH, PROJECT, PYTHON, SITE, SITES, UPGRADE, check_bench, check_installed,
+from bench import (BENCH, PROJECT, PYTHON, RESTORE, SITE, SITES, UPGRADE, check_bench, check_installed,
                    check_targets, create_site, deploy_app, redact, require, run, site_command, test_site)
 
 
@@ -31,8 +31,10 @@ def inspect(action, target, *, payload=None):
         raise
     if action == "snapshot":
         return json.loads(output)
-    if action == "opening-native-t0-historical":
-        marker = "OPENING_LEGACY_FIXTURE="
+    if marker := {"opening-native-t0-historical": "OPENING_LEGACY_FIXTURE=",
+                  "opening-execution-upgrade": "OPENING_COMPLETED=",
+                  "opening-partial-upgrade": "OPENING_PARTIAL=",
+                  "master-migration-scale": "OPENING_SCALE_REPORT="}.get(action):
         lines = output.splitlines()
         encoded, = [line.removeprefix(marker) for line in lines if line.startswith(marker)]
         print("\n".join(line for line in lines if not line.startswith(marker)), flush=True)
@@ -176,7 +178,7 @@ def verify_master_data_upgrade(state, baseline, *, failed=False):
             "unexpected formal number initialization state")
 
 
-def recovery_point(backup):
+def recovery_point(backup, *, target=UPGRADE):
     files = {name: backup / filename for name, filename in {
         "db": "site.sql.gz",
         "files": "site-public.tar",
@@ -184,7 +186,7 @@ def recovery_point(backup):
         "conf": "site-config.json",
     }.items()}
     args = [part for name, path in files.items() for part in (f"--backup-path-{name}", str(path))]
-    site_command("backup", "--with-files", *args, target=UPGRADE)
+    site_command("backup", "--with-files", *args, target=target)
     require(all(path.is_file() and path.stat().st_size for path in files.values()), "incomplete backup set")
     return files
 
@@ -242,7 +244,7 @@ def integration():
     verify_catalog_schema(clean)
     verify_sku_schema(clean)
     verify_warehouse_schema(clean)
-    verify_access_schema(clean, role_count=26)
+    verify_access_schema(clean, role_count=27)
     verify_batch_schema(clean)
     verify_stock_schema(clean)
     verify_approval_install(clean)
@@ -271,7 +273,34 @@ def integration():
     inspect("opening-signoff-multi", SITE)
     inspect("opening-native-t0", SITE)
     inspect("opening-execution-small", SITE)
-    inspect("master-migration-scale", SITE)
+    fixture = inspect("master-migration-scale", SITE)
+    rehearse_opening_restore(fixture)
+
+
+def rehearse_opening_restore(fixture):
+    require(not check_targets(RESTORE), "opening reconciliation restore target must be empty")
+    with TemporaryDirectory(prefix="hp-v1-opening-recovery-", dir=BENCH) as backup:
+        files = recovery_point(Path(backup), target=SITE)
+        source = SITES / SITE / "private" / "haxpower_v1"
+        private = Path(backup) / "haxpower_v1"
+        shutil.copytree(source, private)
+        create_site(RESTORE)
+        config = SITES / RESTORE / "site_config.json"
+        observed = json.loads(config.read_text())
+        restored = json.loads(files["conf"].read_text())
+        for key in ("db_name", "db_user", "db_password"):
+            if key in observed:
+                restored[key] = observed[key]
+            else:
+                restored.pop(key, None)
+        config.write_text(json.dumps(restored, indent=2) + "\n")
+        require(check_targets(RESTORE), "restore target validation failed")
+        site_command("restore", str(files["db"]), "--with-public-files", str(files["files"]),
+                     "--with-private-files", str(files["private-files"]), "--db-root-password", "@db-root@",
+                     target=RESTORE)
+        shutil.copytree(private, SITES / RESTORE / "private" / "haxpower_v1", dirs_exist_ok=True)
+        check_installed(RESTORE)
+        inspect("opening-reconciliation-restored", RESTORE, payload=fixture)
 
 
 def rehearse_upgrade(clean):
@@ -303,6 +332,7 @@ def rehearse_upgrade(clean):
             master = Path(path) / "v1-16b/apps/haxpower_v1"
             opening = Path(path) / "v1-16c/apps/haxpower_v1"
             signoff = Path(path) / "v1-17a/apps/haxpower_v1"
+            opening_execution = Path(path) / "v1-17b/apps/haxpower_v1"
             deploy_app(fixture=baseline)
             version = run(PYTHON, "-c", "import haxpower_v1; print(haxpower_v1.__version__)", capture=True)
             require(version.strip() == "0.16.0", "expected the merged V1-15 app")
@@ -394,16 +424,36 @@ def rehearse_upgrade(clean):
             record("V1-17A upgraded from merged V1-16C; frozen evidence and stock preserved", upgraded)
             fixture = inspect("opening-native-t0-historical", UPGRADE)
             signed = inspect("snapshot", UPGRADE)
+            deploy_app(fixture=opening_execution)
+            require(run(PYTHON, "-c", "import haxpower_v1; print(haxpower_v1.__version__)", capture=True).strip()
+                    == "0.21.0", "expected the merged V1-17B app")
+            site_command("migrate", target=UPGRADE)
+            require(inspect("snapshot", UPGRADE) == signed, "0.21.0 upgrade changed sealed plans or stock")
+            completed = inspect("opening-execution-upgrade", UPGRADE, payload=fixture)
+            executed = inspect("snapshot", UPGRADE)
+            deploy_app()
+            check_bench()
+            site_command("migrate", target=UPGRADE)
+            upgraded = inspect("snapshot", UPGRADE)
+            verify_opening_upgrade(upgraded, executed, 1)
+            repeat_migration(UPGRADE, upgraded)
+            inspect("opening-reconciliation-upgrade", UPGRADE, payload=completed)
+
+            # Keep the two 0.21.0 plans independent across site configuration
+            # revisions. The completed case is verified before preparing the next.
+            deploy_app(fixture=opening_execution)
+            partial = inspect("opening-partial-upgrade", UPGRADE)
+            pending = inspect("snapshot", UPGRADE)
         finally:
             deploy_app()
 
     check_bench()
     site_command("migrate", target=UPGRADE)
     upgraded = inspect("snapshot", UPGRADE)
-    require(upgraded == signed, "0.21.0 upgrade changed sealed plans or inventory facts")
+    require(upgraded == pending, "upgrade changed the partially executed 0.21.0 plan")
     repeat_migration(UPGRADE, upgraded)
+    inspect("opening-reconciliation-resume", UPGRADE, payload=partial)
     verify_upgraded_workflows(clean)
-    inspect("opening-execution-upgrade", UPGRADE, payload=fixture)
     populated = inspect("snapshot", UPGRADE)
     repeat_migration(UPGRADE, populated)
 

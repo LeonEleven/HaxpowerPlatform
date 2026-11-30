@@ -161,7 +161,7 @@ def verify_http(site):
     selected = synthetic_user(run_id, "selected", Operation.WAREHOUSE_READ, Operation.TRANSFER, Operation.PRODUCT_READ)
     operator = synthetic_user(run_id, "operator", Operation.WAREHOUSE_MAINTAIN, Operation.RECEIVE, Operation.ISSUE,
                               Operation.COUNT, Operation.CORRECTION_APPROVE,
-                              Operation.OPENING_SIGNOFF, Operation.OPENING_EXECUTE,
+                              Operation.OPENING_SIGNOFF, Operation.OPENING_EXECUTE, Operation.OPENING_RECONCILE,
                               Operation.OPENING_EXCEPTION_AUTHORIZE, Operation.OPENING_T0_APPROVE)
     approver = synthetic_user(run_id, "approver", Operation.APPROVE, Operation.WAREHOUSE_READ)
     empty = synthetic_user(run_id, "empty", Operation.WAREHOUSE_READ)
@@ -375,6 +375,9 @@ def verify_http(site):
             *((f"opening {method} internal RPC", "POST", f"/api/method/haxpower_v1.opening_inventory.execution.{method}",
                {"company": company, "identity": "a" * 32, "checksum": "a" * 64, "group": "ZERO", "request_id": "probe"})
               for method in ("execute_group", "recover_group")),
+            *((f"opening {method} internal RPC", "POST",
+               f"/api/method/haxpower_v1.opening_inventory.reconciliation.{method}", {})
+              for method in ("reconcile", "read_report")),
             ("operation trace internal RPC", "POST", "/api/method/haxpower_v1.inventory.operations.trace.detail", {}),
             ("internal transfer submission", "POST", "/api/method/haxpower_v1.inventory.transfer.service.submit", {}),
             ("native Workflow action", "POST", "/api/method/frappe.model.workflow.apply_workflow",

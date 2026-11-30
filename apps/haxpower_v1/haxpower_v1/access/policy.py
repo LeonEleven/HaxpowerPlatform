@@ -27,6 +27,7 @@ class Operation(StrEnum):
     OPENING_FREEZE = "Opening Freeze"
     OPENING_SIGNOFF = "Opening Signoff"
     OPENING_EXECUTE = "Opening Execute"
+    OPENING_RECONCILE = "Opening Reconcile"
     OPENING_EXCEPTION_AUTHORIZE = "Opening Exception Authorize"
     OPENING_T0_APPROVE = "Opening T0 Approve"
     WAREHOUSE_READ = "Warehouse Read"

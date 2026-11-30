@@ -45,3 +45,7 @@ Stage 1F 的完整业务事件方案保留为审计备选。当业务要求独�
 | V1-17B-ADR-02 | 同一原生 Item 和叶 Warehouse 的全部正数实盘行分配到唯一原生期初单据。批次与无批次共享该冲突身份。超过验收容量的冲突单元须阻断并重新评估。 |
 
 锁定版重估入口按 Item 与 Warehouse 检查不同单据中 `posting_datetime >= T0` 的有效流水。同一事务内的另一单据同样可见。采用受控 Stock Entry、Material Receipt、`is_opening=Yes` 和显式零估值。既有重估守卫继续执行。评估员工正常业务放行时还须验证后续记账晚于期初和同秒并发下的原生行为。 [原生执行证据](V1-17B-OPENING-EXECUTION.md) · [正式业务规则](DECISIONS.md#13-b12-与-b10-07-补充规则2026-11-29)
+
+## V1-17C 独立公司对账
+
+V1-17C 使用两条证据路径独立重建应有量与实际量。报告及控制状态在站点共享守卫保护的同一事务提交，原库存数量由 ERPNext 管理。 [对账契约](V1-17C-OPENING-RECONCILIATION.md)

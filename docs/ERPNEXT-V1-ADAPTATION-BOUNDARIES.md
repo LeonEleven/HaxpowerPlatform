@@ -167,3 +167,7 @@ ERPNext SLE、Bundle、Batch、Bin 与轻量操作日志共同用于数量验证
 ## V1-17B 原生期初
 
 使用 Stock Entry 的 Material Receipt、Opening 标记、显式零估值与精确签核 T0。T0 必须晚于原始合法公司原生历史。同 Item 和原生叶仓的各批次全部归入一张单据。原生重估和事务守卫继续执行。后续正式普通业务须验证晚于期初的记账策略以及同秒并发行为。 [原生执行证据](V1-17B-OPENING-EXECUTION.md)
+
+## V1-17C 独立公司对账
+
+V1-17C 从 ERPNext 有效 SLE、Bundle、Bin 和关联领域证据读取数量。受控对账仅新增私有报告与对账状态。正式员工库存数量 HTTP 写入保持关闭。 [对账契约](V1-17C-OPENING-RECONCILIATION.md)

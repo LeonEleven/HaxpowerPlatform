@@ -301,3 +301,9 @@ ChatGPT 于 2026-11-29 完成复审。四项问题全部解决，未发现新增
 项目负责人曾提供旧系统 Excel、数据库导出表、README 和编辑界面截图作为架构分析输入。旧库存与流水曾被直接修改数据库。正式迁移保留只读旧系统和历史流水，无需修复全部旧流水。已批准的全新编码、历史标识、提前建档、旧账参考、实盘切换、明盲盘和演示数据边界见正式迁移文档。旧数据结构及字段以 V1-16B/C 契约为准。未确认的旧状态代码和 `product_no` 批次语义仍须用可靠来源核实。
 
 原始旧系统资料不得加入 Git、CI 或测试夹具。开发与演示使用合成或经明确批准的非敏感派生数据，本地演示站与自动化测试站隔离。本阶段文档归档依据仓库及 GitHub 证据。 [配置和迁移](V1-16-PRODUCT-CONFIGURATION-AND-MIGRATION.md) · [主数据字段](V1-16B-MASTER-DATA-MIGRATION.md) · [库存字段](V1-16C-OPENING-INVENTORY.md)
+
+## V1-17B 合并和 V1-17C 交接
+
+2026-12-01（Asia/Shanghai）核对，V1-17B 已完成第二轮 ChatGPT 架构复审并由项目负责人合并 PR #37。最终复审提交为 `178caaa35a135f227def3b728d26807583febfc0`，完整 CI 为 `46417013805`，合并提交为 `525e3e951533aaf234c69d2d15464533bb645d36`，App 为 0.21.0。 [PR #37](https://github.com/LeonEleven/HaxpowerPlatform/pull/37) · [完整 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46417013805)
+
+已授权 V1-17C 实施独立逐桶对账。 [对账契约](V1-17C-OPENING-RECONCILIATION.md)

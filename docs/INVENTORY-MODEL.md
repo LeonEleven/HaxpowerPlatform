@@ -188,3 +188,7 @@ PC 和 SET 需在 ERPNext 启用且限制为整数。单行绝对数量上限为
 ## V1-17B 期初生效事实
 
 `Opening Inventory` 为独立领域动作，绑定封存计划与原始实盘行。原生 SLE、Bundle、Bin 和 Batch 与版本及业务日志共同核对。期初后续异常由专项处置。明确零和仅在途方案固化公司初始化回执。 [原生执行契约](V1-17B-OPENING-EXECUTION.md)
+
+## V1-17C 独立公司对账
+
+期初对账使用 Company、SKU、叶库位和精确批次身份。明确实盘零可缺原生数量记录，在途保持独立，清单外历史同样接受合法性核查。 [对账契约](V1-17C-OPENING-RECONCILIATION.md)

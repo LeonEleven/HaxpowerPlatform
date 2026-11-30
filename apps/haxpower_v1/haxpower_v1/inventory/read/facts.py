@@ -40,9 +40,10 @@ class Movement:
 
 
 class Facts:
-    def __init__(self, company):
+    def __init__(self, company, *, entries=None):
         self.company = company
-        _, entries = versions.verify(include_entries=True, locked=False, company=company)
+        if entries is None:
+            _, entries = versions.verify(include_entries=True, locked=False, company=company)
         self.balances = {bucket: sum((Decimal(entry[-1]) for entry in allocations), Decimal(0))
                          for bucket, allocations in entries.items() if bucket.company == company}
         self.batches = {row.name: row.original_text for row in rows(

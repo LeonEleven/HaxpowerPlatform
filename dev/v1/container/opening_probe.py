@@ -226,7 +226,7 @@ def _count_rows(rows):
     return values
 
 
-def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only=False, execute_small=False):
+def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only=False, execute_small=False, partial=False):
     _ensure_native_units()
     tag = _id()[:8]
     tables = demo.sources(size=1000 if scale else 24, anomalies=not scale)
@@ -350,7 +350,7 @@ def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only
         if with_signoff:
             from opening_signoff_probe import run as signoff
 
-            first_plan = signoff(site, company, actors, verified, scale=scale, execute_small=execute_small)
+            first_plan = signoff(site, company, actors, verified, scale=scale, execute_small=execute_small, partial=partial)
             _as(actors, "freezer")
         if not scale and not preparation_only and not execute_small:
             require(any(row["result"]["actual"] == "200000" for row in groups.values()),
@@ -381,6 +381,8 @@ def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only
               f"zero buckets={zero}, preparation={counting_started - started:.2f}s, "
               f"end-to-end={monotonic() - started:.2f}s. {outcome}", flush=True)
     frappe.set_user("Administrator")
+    if (scale or partial) and with_signoff:
+        return first_plan
 
 
 def _negative_checks(task, frozen, approved, actors, company, locations, before):

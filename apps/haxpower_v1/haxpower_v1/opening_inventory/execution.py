@@ -58,14 +58,16 @@ class Permit:
     entry: object = None
 
 
-def _isolate(company):
+def _isolate(company, *, allow_restore=False):
     actor = frappe.session.user
     project = os.getenv("HP_V1_PROJECT", "")
     site = frappe.local.site or ""
+    restore = allow_restore and site == f"{project}-restore.localhost"
+    namespace = site.replace("-restore.localhost", ".localhost") if restore else site
     if (
         getattr(frappe.local, "request", None) is not None
-        or not project.startswith("haxpower-v1-ci-") or not SYNTHETIC_SITE.fullmatch(site)
-        or site not in (f"{project}.localhost", f"{project}-upgrade.localhost")
+        or not project.startswith("haxpower-v1-ci-") or not SYNTHETIC_SITE.fullmatch(namespace)
+        or namespace not in (f"{project}.localhost", f"{project}-upgrade.localhost")
         or frappe.conf.get("db_host") != "mariadb" or not actor.endswith("@example.invalid")
         or not company.startswith("Synthetic V1 Warehouse ")
     ):
@@ -73,6 +75,8 @@ def _isolate(company):
     database = "hpv1_ci_" + project.removeprefix("haxpower-v1-ci-").replace("-", "_")
     if site.endswith("-upgrade.localhost"):
         database += "_upgrade"
+    elif restore:
+        database += "_restore"
     if frappe.db.sql("SELECT DATABASE()")[0][0] != database:
         policy.deny()
 
@@ -519,8 +523,13 @@ def _register(db, company, identity, checksum, group, key, attempt_id):
     f.require(not any(outcome is None for _, outcome in attempts)
               and not any(_legacy_uncertain(company, identity, group)), "OPENING_COMMIT_RECOVERY_REQUIRED")
     if frappe.db.exists(signoff.DECISION, _group_id(identity, group)) or replay:
-        _, _, progress = signoff.validate_execution_in_transaction(db, company, identity, checksum, group,
-                                                                     include_progress=True)
+        if control.state in signoff.EXECUTION_COMPLETE:
+            progress = verified_progress(control, plan)
+            _check_history(plan, progress)
+        else:
+            _, _, progress = signoff.validate_execution_in_transaction(
+                db, company, identity, checksum, group, include_progress=True,
+            )
         entry = progress.receipts.get(group)
         _check_group_evidence(plan, group, entry, attempts, replay)
         f.require(entry, DAMAGE)

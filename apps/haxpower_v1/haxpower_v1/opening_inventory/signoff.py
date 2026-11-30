@@ -18,7 +18,8 @@ PLAN = "HP V1 Opening Plan"
 OP = policy.Operation
 PENDING = "PENDING_SIGNOFF"
 SIGNED = "SIGNED"
-RUN_STATES = {"EXECUTING", "PAUSED", "AWAITING_RECONCILIATION"}
+EXECUTION_COMPLETE = frozenset({"AWAITING_RECONCILIATION", "RECONCILIATION_BLOCKED", "RECONCILED"})
+RUN_STATES = {"EXECUTING", "PAUSED", *EXECUTION_COMPLETE}
 TERMINAL = {"REJECTED", "REVOKED", "INVALIDATED"}
 SITE = "SITE"
 DAMAGE = "OPENING_SIGNOFF_EVIDENCE_DAMAGED"
@@ -166,7 +167,7 @@ def approve_configuration(company, request_id, reason, *, expected_previous=None
     return _mutate(OP.SYSTEM_MAINTAIN, company, request_id, "CONFIGURATION", [reason, expected_previous], action)
 
 
-def _configuration(company, t0=None, skus=None):
+def _configuration(company, t0=None, skus=None, *, isolated_restore=False):
     site, site_errors = configuration.site_snapshot()
     local, local_errors = configuration.company_snapshot(company)
     errors = [*site_errors, *local_errors]
@@ -183,7 +184,7 @@ def _configuration(company, t0=None, skus=None):
         governed[key] = dict(id=approved["id"], digest=checksum, revision=approved["revision"])
     if t0:
         errors.extend(configuration.posting_conditions(site, local, t0))
-    items, item_errors = configuration.managed_items(company, skus or set())
+    items, item_errors = configuration.managed_items(company, skus or set(), isolated_restore=isolated_restore)
     errors.extend(item_errors)
     return dict(baselines=governed, site=site, company=local, items=items, policy=configuration.POLICY,
                 production_acceptance="PENDING"), sorted(set(errors))
@@ -293,8 +294,10 @@ def _coverage(company, frozen):
     return positions
 
 
-def _baseline(company, positions, handoffs, t0, execution=None):
-    baseline = evidence.stock_baseline(company, positions, handoffs, execution=execution)
+def _baseline(company, positions, handoffs, t0, execution=None, *, facts=None, compare_physical=True):
+    baseline = evidence.stock_baseline(
+        company, positions, handoffs, execution=execution, facts=facts, compare_physical=compare_physical,
+    )
     latest = baseline["native_latest"]
     f.require(latest is None or t0 > review.count_time(latest), "OPENING_T0_NOT_AFTER_NATIVE_BASELINE")
     if execution is not None:
@@ -323,8 +326,10 @@ def diagnose_t0(company, references, *, t0=None):
         )
 
 
-def _assess(company, approval_id, *, now, plan=None, execution=None):
-    result = {key: {"status": "NOT_EVALUATED"} for key in CHECKS}
+def _assess(company, approval_id, *, now, plan=None, execution=None, dimensions=None,
+            facts=None, compare_physical=True, isolated_restore=False):
+    result = dimensions if dimensions is not None else {}
+    result.update({key: {"status": "NOT_EVALUATED"} for key in CHECKS})
     approved, approval_digest = _sealed(DECISION, approval_id, company, "T0_APPROVAL")
     t0 = review.count_time(approved["t0"])
     result["t0"] = dict(status="FUTURE" if now < t0 else "REACHED", at=approved["t0"])
@@ -345,13 +350,14 @@ def _assess(company, approval_id, *, now, plan=None, execution=None):
                 buckets, groups, rule, handoffs = combined
                 skus = {row["sku"] for row in buckets.values()}
                 try:
-                    baseline = _baseline(company, positions, handoffs, t0, execution)
+                    baseline = _baseline(company, positions, handoffs, t0, execution,
+                                         facts=facts, compare_physical=compare_physical)
                 except f.Error as error:
                     category = "transit" if "TRANSIT" in str(error) else "inventory"
                     result[category] = {"status": "BLOCKED", "code": str(error)}
                 else:
                     result["transit"] = result["inventory"] = {"status": "VERIFIED"}
-    cfg, errors = _configuration(company, t0, skus)
+    cfg, errors = _configuration(company, t0, skus, isolated_restore=isolated_restore)
     result["configuration"] = {"status": "BLOCKED", "codes": errors} if errors else {"status": "VERIFIED"}
     if baseline is not None and preparers is not None and not errors:
         original = plan["evidence"] if plan else None
@@ -548,6 +554,13 @@ def verify_historical_signature(company, plan, checksum, identity, first_at, las
             f.require(review.count_time(revocation["at"]) >= last_at, DAMAGE)
     else:
         f.require(event["actor"] not in plan["evidence"]["preparers"], DAMAGE)
+    for revoked in frappe.db.get_values(
+        DECISION, {"subject": _subject(company), "kind": "REVOKED", "reference": plan["id"]},
+        "name", pluck=True, for_update=True,
+    ):
+        revocation, _ = _sealed(DECISION, revoked, company, "REVOKED")
+        if revocation.get("signature") == identity:
+            f.require(review.count_time(revocation["at"]) >= last_at, DAMAGE)
 
 
 def _require_signable(company, control, plan, checksum):
@@ -706,6 +719,7 @@ def execution_qualification(company, control, plan, checksum, group):
     now = _now()
     valid, code = _current_signature(company, control, plan, checksum, now)
     f.require(valid, code)
+    f.require(control.state not in EXECUTION_COMPLETE, "OPENING_EXECUTION_ALREADY_COMPLETE")
     f.require(now >= review.count_time(plan["evidence"]["t0"]), "OPENING_EXECUTION_T0_FUTURE")
     if plan["evidence"]["group_rule"] == grouping.LEGACY:
         grouping.check_legacy(plan["evidence"])

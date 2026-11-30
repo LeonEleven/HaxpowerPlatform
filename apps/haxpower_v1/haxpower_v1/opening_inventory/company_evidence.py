@@ -300,10 +300,10 @@ def exclusions_and_handoffs(data, locations, buckets):
     return handoffs
 
 
-def stock_baseline(company, locations, handoffs, *, execution=None):
+def stock_baseline(company, locations, handoffs, *, execution=None, facts=None, compare_physical=True):
     """Allow clean history or fully reconciled stock funding an identified transit handoff."""
     try:
-        facts = Facts(company)
+        facts = facts if facts is not None else Facts(company)
         transfers = facts.transfers
         movements = facts.movements
     except StockError:
@@ -326,10 +326,11 @@ def stock_baseline(company, locations, handoffs, *, execution=None):
             "handoff": outcome,
             "line": {key: str(value) if isinstance(value, datetime) else value for key, value in line.items()},
         }
-    expected_physical = execution.physical if execution else {}
-    f.require({bucket: quantity for bucket, quantity in facts.balances.items()
-               if quantity and bucket.location_id != facts.transit_location} == expected_physical,
-              "OPENING_COMPANY_EXISTING_PHYSICAL_STOCK")
+    if compare_physical:
+        expected_physical = execution.physical if execution else {}
+        f.require({bucket: quantity for bucket, quantity in facts.balances.items()
+                   if quantity and bucket.location_id != facts.transit_location} == expected_physical,
+                  "OPENING_COMPANY_EXISTING_PHYSICAL_STOCK")
     expected_funding = defaultdict(Decimal)
     effective = set()
     for movement in movements:

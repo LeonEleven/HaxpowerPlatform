@@ -20,9 +20,11 @@ LOCK = json.loads((Path(__file__).resolve().parents[1] / "versions.lock.json").r
 PROJECT = os.environ["HP_V1_PROJECT"]
 SITE, DATABASE = identity(PROJECT)
 UPGRADE = f"{PROJECT}-upgrade.localhost"
+RESTORE = f"{PROJECT}-restore.localhost"
 TARGETS = {SITE: DATABASE}
 if PROJECT.startswith("haxpower-v1-ci-"):
     TARGETS[UPGRADE] = f"{DATABASE}_upgrade"
+    TARGETS[RESTORE] = f"{DATABASE}_restore"
 WEB = os.environ["HP_V1_WEB_PORT"]
 SOCKET = os.environ["HP_V1_SOCKET_PORT"]
 COMMON = {

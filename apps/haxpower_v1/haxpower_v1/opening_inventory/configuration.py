@@ -159,14 +159,16 @@ def posting_conditions(site, company, t0):
     return errors
 
 
-def managed_items(company, required_skus):
+def managed_items(company, required_skus, *, isolated_restore=False):
     """Check active formal Items (site-wide catalog) and every Item used by the plan."""
     targets = Targets(company, {}, locked=True)
     result = {}
     errors = set()
     candidates = frappe.db.get_values(SKU, {"status": ACTIVE}, ("name", "stock_uom"),
                                       as_dict=True, order_by="name")
-    isolated = SYNTHETIC_SITE.fullmatch(frappe.local.site or "") and frappe.conf.get("db_host") == "mariadb"
+    isolated = isolated_restore or (
+        SYNTHETIC_SITE.fullmatch(frappe.local.site or "") and frappe.conf.get("db_host") == "mariadb"
+    )
     # Older quantity regression fixtures deliberately use reserved non-business units.
     scope = {row.name for row in candidates if not (
         isolated and row.stock_uom.startswith("SYNTHETIC-")

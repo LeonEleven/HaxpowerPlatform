@@ -186,8 +186,10 @@ def facts():
     return {bucket:digest(sorted(entries)) for bucket,entries in _entries().items()}
 
 
-def verify(*, include_entries=False, locked=True, company=None):
-    generation, entries = epoch(locked=locked), _entries(locked=locked, company=company)
+def verify(*, include_entries=False, locked=True, company=None, entries=None):
+    generation = epoch(locked=locked)
+    if entries is None:
+        entries = _entries(locked=locked, company=company)
     filters = {"company": company} if company is not None else {}
     current = {bucket:digest(sorted(rows)) for bucket,rows in entries.items()}
     recorded = frappe.db.get_values(VERSION, dict(filters, scope='BUCKET'),
