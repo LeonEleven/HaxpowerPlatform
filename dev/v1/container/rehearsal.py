@@ -443,14 +443,17 @@ def rehearse_upgrade(clean):
             # revisions. The completed case is verified before preparing the next.
             deploy_app(fixture=opening_execution)
             partial = inspect("opening-partial-upgrade", UPGRADE)
-            pending = inspect("snapshot", UPGRADE)
         finally:
             deploy_app()
 
     check_bench()
+    # Use the same role inventory for both database observations. The
+    # 0.21.0 enum omits the Reconcile role already installed on this site.
+    pending = inspect("snapshot", UPGRADE)
     site_command("migrate", target=UPGRADE)
     upgraded = inspect("snapshot", UPGRADE)
-    require(upgraded == pending, "upgrade changed the partially executed 0.21.0 plan")
+    changed = sorted(key for key in pending if pending[key] != upgraded[key])
+    require(not changed, f"upgrade changed the partially executed 0.21.0 plan: {changed}")
     repeat_migration(UPGRADE, upgraded)
     inspect("opening-reconciliation-resume", UPGRADE, payload=partial)
     verify_upgraded_workflows(clean)

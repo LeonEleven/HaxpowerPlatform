@@ -203,6 +203,12 @@ def small(company, actors, plan, stored, *, partial=False):
     _as(actors, "executor")
     request = _id()
     args = company, plan["id"], plan["digest"]
+    remaining = sorted(set(data["groups"]) - {first})
+    require(remaining, "mixed case needs a continuation group")
+    if partial:
+        result = execution.execute_group(*args, first, request)
+        return dict(company=company, actors=actors, plan=plan, first=first, request=request, receipt=result,
+                    remaining=remaining, buckets=len(data["buckets"]))
     before = _stock_snapshot()
     post_opening = execution.receipt.post_opening
 
@@ -287,11 +293,6 @@ def small(company, actors, plan, stored, *, partial=False):
 
     _as(actors, "executor")
     result = execution.execute_group(*args, first, request)
-    remaining = sorted(set(data["groups"]) - {first})
-    require(remaining, "mixed case needs a continuation group")
-    if partial:
-        return dict(company=company, actors=actors, plan=plan, first=first, request=request, receipt=result,
-                    remaining=remaining, buckets=len(data["buckets"]))
     from opening_reconciliation_probe import reconciler
     from opening_recovery_probe import abandon
     from haxpower_v1.opening_inventory.reconciliation import reconcile
