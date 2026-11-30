@@ -7,9 +7,9 @@ from time import monotonic
 import frappe
 
 from ..access import policy
-from ..catalog.sku_persistence import SKU
 from ..catalog.dto import ACTIVE
-from ..adapters.erpnext import stock_entry as native
+from ..catalog.sku_persistence import SKU
+from ..adapters.erpnext import stock_entry as native, warehouse as native_warehouse
 from ..inventory import versions
 from ..inventory.batch import persistence as batches
 from ..inventory.batch.dto import BatchKind
@@ -38,8 +38,10 @@ CATEGORIES = {
 
 
 def _subject(company):
-    lock_stock_writes(company)
+    lock_stock_writes()
     locked_at = monotonic()
+    if not native_warehouse._company(company, locked=True):
+        policy.deny()
     signoff._authorize(OPERATION, company)
     execution._isolate(company, allow_restore=True)
     return signoff._control(company), locked_at
@@ -233,13 +235,13 @@ def _native_opening(plan, progress, facts, expected):
                             "owner", "add_to_transit", "set_posting_time", "posting_date", "posting_time"),
         as_dict=True, for_update=True,
     )}
-    details = defaultdict(list)
+    details = defaultdict(dict)
     for row in frappe.db.get_values(native.DETAIL, {"parent": ("in", parent_ids)}, (
         "name", "parent", "idx", "item_code", "s_warehouse", "t_warehouse", "uom", "stock_uom", "qty",
         "transfer_qty", "conversion_factor", "basic_rate", "valuation_rate", "basic_amount", "amount",
         "allow_zero_valuation_rate", "set_basic_rate_manually", "serial_and_batch_bundle",
     ), as_dict=True, order_by="parent,idx", for_update=True):
-        details[row.parent].append(row)
+        details[row.parent][row.name] = row
     sles = defaultdict(list)
     for row in frappe.db.get_values(native.SLE, {"voucher_type": native.ENTRY, "voucher_no": ("in", parent_ids)}, (
         "name", "voucher_no", "voucher_detail_no", "posting_datetime", "valuation_rate", "stock_value",
@@ -266,11 +268,13 @@ def _native_opening(plan, progress, facts, expected):
         lines = entry["lines"]
         f.require(len(lines) == len(details[parent]) == len(movements[entry["operation"]]),
                   "OPENING_RECONCILIATION_NATIVE_LINES")
-        links = dict(frappe.db.get_values(stock.LINK, {"operation_id": entry["operation"]}, ("detail_id", "line_id")))
-        f.require(len(links) == len(lines), "OPENING_RECONCILIATION_NATIVE_LINES")
+        links = dict(frappe.db.get_values(stock.LINK, {"operation_id": entry["operation"]}, ("line_id", "detail_id")))
+        f.require(len(links) == len(lines) and set(links.values()) == details[parent].keys(),
+                  "OPENING_RECONCILIATION_NATIVE_LINES")
         log = frappe.db.get_value(stock.LOG, entry["operation"], ("actor", "document_id"), for_update=True)
         f.require(log == (entry["actor"], entry["document"]), "OPENING_RECONCILIATION_EXECUTOR")
-        for line, detail in zip(lines, details[parent], strict=True):
+        for line in lines:
+            detail = details[parent][links[line["line_id"]]]
             key, origin = expected_by_ref[line["bucket"]]
             bucket = data["buckets"][line["bucket"]]
             movement = movements[entry["operation"]][line["line_id"]]
@@ -279,8 +283,7 @@ def _native_opening(plan, progress, facts, expected):
             allocations = [row for row in facts.entries[movement.bucket] if row[0] == ledger.name]
             bundle = bundles[ledger.serial_and_batch_bundle]
             part, = parts[bundle.name]
-            f.require(detail.idx == line["line_no"] and links.get(detail.name) == line["line_id"]
-                      and line["batch_id"] == origin["mapping"] and _bucket_key(movement.bucket) == key
+            f.require(line["batch_id"] == origin["mapping"] and _bucket_key(movement.bucket) == key
                       and quantity > 0 and movement.quantity == quantity
                       and detail.item_code == data["configuration"]["items"][bucket["sku"]]["item"]
                       and not detail.s_warehouse and detail.t_warehouse == data["positions"][bucket["location"]][2]
@@ -308,11 +311,13 @@ def _financial(company, facts):
     for table in ("GL Entry", "Payment Ledger Entry"):
         f.require(not frappe.db.exists(table, {
             "company": company, "voucher_type": ("in", [native.ENTRY, "Stock Reconciliation"]),
-        }) and (not parents or not frappe.db.exists(table, {"voucher_no": ("in", parents)})),
+        }) and (not parents or not frappe.db.exists(table, {
+            "voucher_type": native.ENTRY, "voucher_no": ("in", parents),
+        })),
             "OPENING_RECONCILIATION_FINANCIAL")
     repost = "Repost Item Valuation"
     f.require(not frappe.db.exists(repost, {"company": company}) and (
-        not parents or not frappe.db.exists(repost, {"voucher_no": ("in", parents)})
+        not parents or not frappe.db.exists(repost, {"voucher_type": native.ENTRY, "voucher_no": ("in", parents)})
     ), "OPENING_RECONCILIATION_REPOST")
     return True
 
@@ -372,8 +377,8 @@ def _collect(plan, control):
         # This reconstructs the signed preparation, frozen evidence, configuration
         # and legal original history. Physical quantities are compared below.
         observed = _attempt(checks, "sealed_evidence", lambda: _revalidate(company, plan, progress, facts, checks))
-        if observed is None and not any(row["status"] == "BLOCKED" for row in checks.values()):
-            checks["sealed_evidence"] = dict(status="BLOCKED", code=DAMAGE)
+        if observed is None and checks["sealed_evidence"]["status"] == "VERIFIED":
+            checks["sealed_evidence"] = dict(status="BLOCKED", code=signoff._block_reason(checks))
     else:
         checks["sealed_evidence"] = dict(status="NOT_EVALUATED")
     timings["sealed_evidence_seconds"] = monotonic() - started
@@ -398,9 +403,9 @@ def _collect(plan, control):
     else:
         checks["native_opening"] = dict(status="NOT_EVALUATED")
     timings["native_opening_seconds"] = monotonic() - started
-    eligibility = dict(status="EXECUTION_COMPLETE") if control.state in signoff.EXECUTION_COMPLETE else dict(
-        zip(("current_signature", "code"), signoff._current_signature(company, control, plan, digest(plan), signoff._now()))
-    )
+    signature, code = signoff._current_signature(company, control, plan, digest(plan), signoff._now())
+    eligibility = dict(state=control.state, signature_current=signature, signature_code=code,
+                       initialization_complete=control.state in signoff.EXECUTION_COMPLETE)
     return dict(
         checks=checks, details=details | {key: audit.get(key, []) for key in ("group_rows", "attempt_rows")},
         summary=dict(
@@ -480,12 +485,14 @@ def reconcile(company, identity, checksum, request_id):
             else:
                 plan, actual_digest = sealed
                 f.require(actual_digest == checksum, "OPENING_PLAN_DIGEST_CHANGED")
-                f.require(str(plan["version"]) == control.plan_version, DAMAGE)
+                if str(plan["version"]) != control.plan_version:
+                    plan_checks["plan_version"] = dict(status="BLOCKED", code=DAMAGE)
                 evidence = _attempt(plan_checks, "evidence", lambda: _collect(plan, control))
                 if evidence is None:
                     evidence = dict(checks={}, summary={}, details={}, facts={}, metadata={},
                                     timing={}, execution_eligibility=dict(status="UNVERIFIED"))
                 evidence["checks"].update(plan_checks)
+            evidence["metadata"].setdefault("plan_version", control.plan_version)
             eligible = control.state in signoff.EXECUTION_COMPLETE
             verified = eligible and all(row["status"] in {"VERIFIED", "REACHED"} for row in evidence["checks"].values())
             if not eligible:

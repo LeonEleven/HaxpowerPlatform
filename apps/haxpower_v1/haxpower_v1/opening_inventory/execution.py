@@ -191,7 +191,12 @@ class Progress:
 
     def verify_baseline_timing(self, baseline):
         timing = {field: baseline[field] for field in ("native_latest", "native_timing")}
-        f.require(all(entry["baseline_timing"] == timing for entry in self.receipts.values()), DAMAGE)
+        for entry in self.receipts.values():
+            # Early receipts did not store the duplicate timing projection.
+            # Their original plan and live baseline are independently checked.
+            if "baseline_timing" not in entry and not entry.get("attempt"):
+                continue
+            f.require(entry.get("baseline_timing") == timing, DAMAGE)
         self.baseline_timing = timing
 
     def original_bins(self, rows):

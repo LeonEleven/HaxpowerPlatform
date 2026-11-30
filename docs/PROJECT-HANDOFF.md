@@ -10,7 +10,7 @@ PR #34 于 17:13:22（UTC+8）合入 main，交接基线为 `1e88c24b75474facaa9
 
 2026-12-01（Asia/Shanghai）核对，V1-17B 已完成第二轮 ChatGPT 架构复审并由项目负责人合并 PR #37。最终复审提交为 `178caaa35a135f227def3b728d26807583febfc0`，完整 CI 为 `46417013805`，合并提交为 `525e3e951533aaf234c69d2d15464533bb645d36`，App 为 0.21.0。 [PR #37](https://github.com/LeonEleven/HaxpowerPlatform/pull/37) · [完整 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46417013805)
 
-V1-17C App 0.22.0 已授权并在独立分支实施，待 ChatGPT 架构审查。生产放行与 A01–A19、G01–G12 按发布计划继续验收。V1-17D 须独立授权。 [独立对账契约](V1-17C-OPENING-RECONCILIATION.md)
+V1-17C App 0.22.0 已授权实施，在 Draft PR #38 等待完整工程 CI 和 ChatGPT 架构审查。生产放行与 A01–A19、G01–G12 按发布计划继续验收。V1-17D 须独立授权。 [独立对账契约](V1-17C-OPENING-RECONCILIATION.md) · [Draft PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38)
 
 ## 项目与开发环境
 

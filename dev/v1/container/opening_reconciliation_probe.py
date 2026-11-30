@@ -101,6 +101,23 @@ def _changes(company, updates):
             db.commit()
 
 
+@contextmanager
+def _inserted(company, table, records):
+    with connection(read_committed=True) as db:
+        lock_stock_writes(company)
+        for record in records:
+            doc = frappe.get_doc(doctype=table, **record)
+            doc.db_insert()
+        db.commit()
+    try:
+        yield
+    finally:
+        with connection(read_committed=True) as db:
+            lock_stock_writes(company)
+            db.delete(table, {"name": ("in", [record["name"] for record in records])})
+            db.commit()
+
+
 def _swap_quantities(company, rows, *, same_leaf):
     candidates = [row for row in rows if row["status"] == "MATCHED"]
     left, right = next(
@@ -146,6 +163,7 @@ def adverse(company, actors, plan, verified):
         item_code, warehouse = frappe.db.get_value(stock_entry.SLE, sle, ("item_code", "warehouse"))
         bin_id = frappe.db.get_value("Bin", {"item_code": item_code, "warehouse": warehouse}, "name")
         outcome = digest([execution.OUTCOME, entry["attempt"]])
+        outside_company = frappe.db.get_value("Company", {"name": ("!=", company), "is_group": 0})
         reference = stored["evidence"]["references"][0]
         frozen = service._version(reference["task"], reference["version"])
         file_id = frozen["files"][0]["id"]
@@ -188,6 +206,21 @@ def adverse(company, actors, plan, verified):
     finally:
         filename.write_bytes(intact)
     tested.append(("modified attachment contents", ["frozen"]))
+    for table, label, code in (
+        ("GL Entry", "unexpected GL", "OPENING_RECONCILIATION_FINANCIAL"),
+        ("Payment Ledger Entry", "unexpected Payment Ledger", "OPENING_RECONCILIATION_FINANCIAL"),
+        ("Repost Item Valuation", "unexpected repost", "OPENING_RECONCILIATION_REPOST"),
+    ):
+        with _inserted(company, table, [dict(name=_id(), company=company,
+                                             voucher_type=stock_entry.ENTRY, voucher_no=entry["parent"])]):
+            report = reconcile.reconcile(*args, _id())
+            require(report["state"] == reconcile.BLOCKED and report["checks"]["financial_and_repost"]["code"] == code,
+                    f"{label} was accepted")
+            tested.append((label, ["financial_and_repost"]))
+    with _inserted(company, "GL Entry", [dict(name=_id(), company=outside_company,
+                                              voucher_type="Purchase Invoice", voucher_no=entry["parent"])]):
+        require(reconcile.reconcile(*args, _id())["status"] == "VERIFIED",
+                "unrelated accounting document with a coincident voucher name blocked the target company")
     require(_stock_snapshot() == initial, "corruption checks did not restore stock evidence")
     page = reconcile.read_report(company, verified["id"])
     require(page["status"] == "VERIFIED" and not page["latest"]
@@ -233,6 +266,7 @@ def adverse(company, actors, plan, verified):
         denied(frappe.PermissionError, lambda: reconcile.read_report(company, verified["id"]), "access is denied")
     _as(actors, "reconciler")
     require(policy.granted_operations() == {policy.Operation.OPENING_RECONCILE}, "reconciliation granted additional roles")
+    denied(frappe.PermissionError, lambda: reconcile.reconcile(outside_company, *args[1:], _id()), "access is denied")
     denied(frappe.PermissionError, lambda: execution.execute_group(*args, group, _id()), "access is denied")
     denied(frappe.PermissionError, lambda: signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE), "access is denied")
     denied(frappe.PermissionError, lambda: service.download(reference["task"], file_id), "access is denied")

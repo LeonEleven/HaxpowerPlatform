@@ -383,12 +383,21 @@ def stock_baseline(company, locations, handoffs, *, execution=None, facts=None, 
         table, {"company": company, "voucher_type": ("in", ["Stock Entry", "Stock Reconciliation"])},
     ) for table in financial), "OPENING_COMPANY_NATIVE_HISTORY")
     if parents:
+        native_details = frappe.db.get_values(
+            stock_entry.DETAIL, {"parent": ("in", sorted(parents))},
+            ("parent", "name", "parenttype", "parentfield", "docstatus"), for_update=True,
+        )
+        f.require(set(native_details) == {
+            (row[4], row[5], stock_entry.ENTRY, "items", 1) for row in entries
+        }, "OPENING_COMPANY_NATIVE_DETAILS")
         marked_opening = set(frappe.db.get_values(
             "Stock Entry", {"name": ("in", sorted(parents)), "is_opening": "Yes"},
             "name", pluck=True, for_update=True,
         ))
         f.require(marked_opening == (execution.parents if execution else set())
-                  and not any(frappe.db.exists(table, {"voucher_no": ("in", sorted(parents))})
+                  and not any(frappe.db.exists(table, {
+                      "voucher_type": "Stock Entry", "voucher_no": ("in", sorted(parents)),
+                  })
                               for table in financial), "OPENING_COMPANY_NATIVE_HISTORY")
     bins = frappe.db.sql(
         """SELECT b.name,b.actual_qty,b.valuation_rate,b.stock_value,b.item_code,b.warehouse FROM tabBin b
