@@ -35,10 +35,12 @@ def run(company, actors, plan, stored):
 
         def acquire(target):
             lock(target)
-            timestamps.setdefault("guard", monotonic())
+            timestamps["last_guard"] = monotonic()
 
         def revalidate(*args, **kwargs):
+            guard_at = timestamps.get("last_guard")
             result = validate(*args, **kwargs)
+            timestamps.setdefault("guard", timestamps.get("last_guard", guard_at))
             timestamps.setdefault("verified", monotonic())
             return result
 
@@ -49,8 +51,14 @@ def run(company, actors, plan, stored):
             return result
 
         def record_commit(db):
-            timestamps["commit"] = monotonic()
+            current_time = monotonic()
+            if "native_and_audit" in timestamps:
+                timestamps.setdefault("commit", current_time)
+            else:
+                timestamps.setdefault("registration_start", timestamps.get("last_guard", current_time))
             current_commit(db)
+            if "native_and_audit" not in timestamps:
+                timestamps.setdefault("registration", monotonic() - timestamps["registration_start"])
 
         current_commit = execution.kernel._commit
         with (
@@ -66,6 +74,7 @@ def run(company, actors, plan, stored):
             allocation = data["groups"][group]
             print(f"Opening scale group {result['sequence']}: pairs={len(allocation['units'])}, "
                   f"buckets={len(allocation['buckets'])}, documents=1, rows={len(allocation['lines'])}, "
+                  f"registration={timestamps['registration']:.3f}s, "
                   f"revalidation={timestamps['verified']-timestamps['guard']:.2f}s, "
                   f"post_and_reconcile={timestamps['native_and_audit']:.2f}s, "
                   f"guard_to_commit={timestamps['commit']-timestamps['guard']:.2f}s, total={end-started:.2f}s", flush=True)
@@ -87,12 +96,16 @@ def run(company, actors, plan, stored):
         denied(f.Error, lambda: write(groups[1], rollback_request), "OPENING_EXECUTION_FAILED")
     require(_stock_snapshot() == retained, "failed group leaked inventory or domain facts")
     state = execution.recover_group(*args, groups[1], rollback_request)
-    require(state == {"status": "NOT_COMMITTED"}, str(state))
+    require(state["group_status"] == "NOT_COMMITTED" and state["request_status"] == "BOUND"
+            and state["attempts"][-1]["status"] == "ROLLED_BACK", str(state))
 
     _as(actors, "signer")
     revoked = signoff.revoke(company, _id(), plan["id"], plan["digest"], NOTE)
     require(revoked["state"] == execution.PAUSED, str(revoked))
     _as(actors, "executor")
+    after_revoke = execution.recover_group(*args, groups[0], _id())
+    require(after_revoke["receipt"] == realized[0] and after_revoke["execution_block"] == "OPENING_SIGNOFF_REQUIRED",
+            str(after_revoke))
     denied(f.Error, lambda: write(groups[1], rollback_request), "OPENING_SIGNOFF_REQUIRED")
     _as(actors, "authority")
     grant = signoff.grant_exception(
@@ -107,9 +120,18 @@ def run(company, actors, plan, stored):
     realized.append(write(groups[1], rollback_request))
     print(f"Opening scale rollback, recovery and renewed signature: {monotonic() - failed_at:.2f}s", flush=True)
 
+    expiry = signoff.review.count_time(grant["expires"]) + timedelta(seconds=1)
+    with patch.object(signoff, "_now", return_value=expiry):
+        expired = execution.recover_group(*args, groups[1], rollback_request)
+        require(expired["receipt"] == realized[1] and expired["execution_block"] == "OPENING_EXCEPTION_EXPIRED",
+                str(expired))
+        denied(f.Error, lambda: write(groups[2]), "OPENING_EXCEPTION_EXPIRED")
     _as(actors, "authority")
     signoff.revoke_exception(company, _id(), grant["id"], NOTE)
     _as(actors, "executor")
+    revoked_exception = execution.recover_group(*args, groups[1], _id())
+    require(revoked_exception["receipt"] == realized[1]
+            and revoked_exception["execution_block"] == "OPENING_EXCEPTION_REVOKED", str(revoked_exception))
     denied(f.Error, lambda: write(groups[2]), "OPENING_EXCEPTION_REVOKED")
     _as(actors, "signer")
     renewed = signoff.sign(company, _id(), plan["id"], plan["digest"], NOTE)
@@ -117,14 +139,19 @@ def run(company, actors, plan, stored):
             "independent renewal changed immutable plan")
     _as(actors, "executor")
 
+    commit_calls = 0
+
     def lose_response(db):
+        nonlocal commit_calls
+        commit_calls += 1
         commit(db)
-        raise OSError("synthetic COMMIT response lost")
+        if commit_calls == 2:
+            raise OSError("synthetic COMMIT response lost")
 
     lost_request = _id()
     with patch.object(execution.kernel, "_commit", lose_response):
         realized.append(write(groups[2], lost_request))
-    require(execution.recover_group(*args, groups[2], lost_request) == realized[-1],
+    require(execution.recover_group(*args, groups[2], lost_request)["receipt"] == realized[-1],
             "commit response recovery differed from durable result")
     for group in groups[3:]:
         realized.append(write(group))
@@ -252,6 +279,8 @@ def small(company, actors, plan, stored):
     remaining = sorted(set(data["groups"]) - {first})
     require(remaining, "mixed case needs a continuation group")
     denied(f.Error, lambda: execution.execute_group(*args, remaining[0], request),
+           "OPENING_EXECUTION_REQUEST_CONFLICT")
+    denied(f.Error, lambda: execution.recover_group(*args, remaining[0], request),
            "OPENING_EXECUTION_REQUEST_CONFLICT")
     for other in remaining:
         result = execution.execute_group(*args, other, _id())

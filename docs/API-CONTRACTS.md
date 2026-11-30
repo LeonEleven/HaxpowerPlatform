@@ -283,3 +283,5 @@ V1-16B PR #32 架构复审补充了逐字段差异决定、`complete_snapshot` �
 ## V1-17B 受控期初执行
 
 `diagnose_t0` 与 `execute_group`、`recover_group` 使用可信后端调用。分组、原生映射与原始盘点明细从封存计划解析。执行请求绑定公司、计划及摘要、稳定分组和请求键，执行回执返回业务身份和持久状态。期初流水可按 `Opening Inventory` 查询。 [执行契约](V1-17B-OPENING-EXECUTION.md)
+
+V1-17B 第一轮审查后，`execute_group` 的成功组回执格式保持兼容。`recover_group` 返回 `group_status` 和 `request_status` 的独立投影，以及原 `receipt`、每个 `attempts` 的终态、恢复 `confirmation`、`execution_block` 和 `can_execute`。请求不存在时仍可确认已提交组。响应不明的登记或数量事务必须通过受控恢复核实后再发起新尝试。 [恢复契约](V1-17B-OPENING-EXECUTION.md#第一轮审查后的执行尝试与历史恢复)

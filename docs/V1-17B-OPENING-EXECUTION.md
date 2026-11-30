@@ -58,3 +58,15 @@ T0 使用 UTC+8 整秒，原生 SLE `posting_datetime` 按数据库微秒精度�
 规模探针输出每组的桶数、冲突单元、原生行数、重验及持锁耗时，并核对失败回滚、续签和提交回执。实际耗时及完整 CI 链接保存在 [Draft PR #37 的验收证据](https://github.com/LeonEleven/HaxpowerPlatform/pull/37)。
 
 V1-17C 须独立核对公司全部组回执、精确实物桶、明确零、原始在途及所有实际原生数量。生产配置、实际 T0、员工数量 HTTP、放行及 A01–A19、G01–G12 继续各自验收。 [V1-17 规划](V1-17-REQUIREMENTS.md) · [发布验收](V1-ACCEPTANCE-CHECKLIST.md)
+
+## 第一轮审查后的执行尝试与历史恢复
+
+每次写入申请先在独立 READ COMMITTED 事务获取同一站点库存守卫，按公司、当前权限、控制记录、计划和组锁序核查。封存请求绑定和唯一尝试 ID，记录 T0、载荷摘要、原执行人、计划摘要、组、时间及 PENDING 事实。登记事务提交后才进入数量事务，即使执行进程终止或诊断日志不可用，组的未解决尝试仍在。登记 COMMIT 结果不明返回 `OPENING_ATTEMPT_REGISTRATION_UNKNOWN`，由独立恢复当前读确认是否存在尝试。
+
+数量事务重新获取相同库存守卫，复验当前全部写入条件，只允许精确匹配且仍未解决的原尝试。实际库存、原生关联、分组回执、请求回执和 COMMITTED 尝试结果同一事务提交。恢复获得守卫后，先核实原生及领域事实、原历史签核和持久回执。未提交的尝试追加 ROLLED_BACK 确认。若恢复先于数量事务进入，原尝试已被关闭，后续数量事务拒绝。业务失败日志单独记录。登记及恢复都适用于 ZERO 初始化。
+
+`recover_group` 返回 `group_status`、`request_status`、`attempts`、`receipt`、`confirmation`、`recovery_status`、`execution_block` 及 `can_execute`。原请求下的实际提交、另键的已绑定重放、仅绑定但未提交、未找到请求分别显示为 COMMITTED、REPLAY_BOUND、BOUND、NOT_FOUND。已提交组向具权的其他人员提供同一原回执。恢复确认绑定原尝试和实际核实人，历史回滚不会随另一尝试成功而变为 COMMITTED。旧式不明事件仅能确认组结果，历史遗失的尝试或原请求身份按原证据范围保留。
+
+恢复人须有当前 Opening Execute、Company ALL 和隔离站身份。恢复核对原签核、原例外及消费历史。当前签核角色撤销、签核撤销或例外失效作为独立写入阻断显示。原生、签核或尝试证据损坏返回 `OPENING_RECOVERY_UNVERIFIABLE`。已完成状态仍为 `AWAITING_RECONCILIATION`。V1-17C 除全部组回执、原始在途与逐桶证据外，还须独立核对所有尝试均已解决。
+
+只读配置诊断会检查标准 Material Receipt 类型及其用途和在途标记。实际正数量执行复验此条件。 [执行服务](../apps/haxpower_v1/haxpower_v1/opening_inventory/execution.py) · [进程及事务中断探针](../dev/v1/container/opening_recovery_probe.py)

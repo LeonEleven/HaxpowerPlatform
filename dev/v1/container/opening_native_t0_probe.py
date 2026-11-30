@@ -293,11 +293,7 @@ def verify_legacy(fixture):
 
 
 def verify_architecture(company, actors, references, confirmations, t0, earlier, sku, location):
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Barrier
-
     from formal_catalog_probe import denied
-    from stock_probe import session
     from haxpower_v1.opening_inventory import execution, grouping
     from haxpower_v1.inventory import versions
 
@@ -358,53 +354,121 @@ def verify_architecture(company, actors, references, confirmations, t0, earlier,
         original = Facts(company)
         original_movements = original.movements
         original_transfers = original.transfers
+    from opening_recovery_probe import abandon, interrupt_commit, recover_during_stock_transaction, resolve_in_registration_gap
+    from haxpower_v1.inventory.operations import persistence as stock
+
+    frappe.set_user("Administrator")
+    observer, _ = synthetic_user(_id()[:8], "opening-recovery-peer", OP.OPENING_EXECUTE)
+    set_scope(observer, company, Mode.ALL)
+    frappe.db.commit()
+    _as(actors, "executor")
+    initial = _stock_snapshot()
+
+    def check_absent(request, *, other_actor=False):
+        if other_actor:
+            frappe.set_user(observer)
+        try:
+            denied(f.Error, lambda: execution.execute_group(*forbidden, _id()), "OPENING_COMMIT_RECOVERY_REQUIRED")
+            outcome = execution.recover_group(*forbidden, request)
+            require(outcome["group_status"] == "NOT_COMMITTED" and outcome["can_execute"]
+                    and outcome["attempts"][-1]["status"] == "ROLLED_BACK"
+                    and outcome["attempts"][-1]["actor"] == executor
+                    and outcome["attempts"][-1]["confirmed_by"] == frappe.session.user, str(outcome))
+        finally:
+            frappe.set_user(executor)
+        require(_stock_snapshot() == initial, "an interrupted attempt changed stock or audit facts")
+        with connection(read_committed=True):
+            require(not signoff._control(company).first_group, "pending attempt initialized Company")
+
     request = _id()
-    stage = execution._stage
+    interrupt_commit(forbidden, request, phase="registration", committed=True)
+    check_absent(request, other_actor=True)
+    request = _id()
+    interrupt_commit(forbidden, request, phase="registration", committed=False)
+    absent = execution.recover_group(*forbidden, request)
+    require(absent["request_status"] == "NOT_FOUND" and absent["group_status"] == "NOT_COMMITTED", str(absent))
+    require(_stock_snapshot() == initial, "failed registration changed inventory facts")
 
-    def unavailable_recovery(*args, **kwargs):
-        if kwargs["recover"]:
-            raise OSError("synthetic connection loss")
-        return stage(*args, **kwargs)
+    rolled_back_key = _id()
+    interrupt_commit(forbidden, rolled_back_key, phase="stock", committed=False)
+    rolled_back = execution.recover_group(*forbidden, rolled_back_key)
+    require(rolled_back["request_status"] == "BOUND" and rolled_back["attempts"][-1]["status"] == "ROLLED_BACK",
+            str(rolled_back))
+    for phase in ("before_stock_transaction", "before_stock_commit"):
+        request = _id()
+        abandon(forbidden, request, phase)
+        check_absent(request, other_actor=True)
+    request = _id()
+    interrupt_commit(forbidden, request, phase="stock", committed=False, recovery_unavailable=True)
+    check_absent(request)
+    resolve_in_registration_gap(forbidden, _id(), observer)
+    recover_during_stock_transaction(forbidden, _id(), observer)
 
-    commit = execution.kernel._commit
-    attempted = False
-
-    def lose_before_commit(db):
-        nonlocal attempted
-        if not attempted:
-            attempted = True
-            raise OSError("synthetic loss before COMMIT")
-        commit(db)
-
-    with (
-        patch.object(execution, "_stage", unavailable_recovery),
-        patch.object(execution.kernel, "_commit", lose_before_commit),
-    ):
-        denied(f.Error, lambda: execution.execute_group(*forbidden, request), "OPENING_COMMIT_UNKNOWN")
-    denied(f.Error, lambda: execution.execute_group(*forbidden, request), "OPENING_COMMIT_RECOVERY_REQUIRED")
+    request = _id()
+    abandon(forbidden, request, "after_stock_commit")
     with connection(read_committed=True):
-        require(not frappe.db.exists(signoff.DECISION, execution._group_id(plan["id"], group)),
-                "unconfirmed rollback left a durable success receipt")
-    require(execution.recover_group(*forbidden, request) == {"status": "NOT_COMMITTED"},
-            "controlled recovery could not verify the rollback")
+        control = signoff._control(company)
+        require(control.state == execution.COMPLETE, "committed attempt did not complete company")
+        signer, _ = signoff._sealed(signoff.DECISION, control.signature, company, "SIGN")
+        stored_entry, _ = signoff._sealed(signoff.DECISION, execution._group_id(plan["id"], group), company, execution.GROUP)
+    frappe.set_user("Administrator")
+    account = frappe.get_doc("User", signer["actor"])
+    account.remove_roles(OP.OPENING_SIGNOFF.role)
+    frappe.db.commit()
+    _as(actors, "executor")
+    confirmation_before = _stock_snapshot()
+    try:
+        historical = execution.recover_group(*forbidden, request)
+        receipt = historical["receipt"]
+        require(receipt["status"] == execution.COMPLETE and historical["request_status"] == "COMMITTED"
+                and historical["execution_block"] == "OPENING_SIGNER_PERMISSION_CHANGED" and not historical["can_execute"],
+                str(historical))
+        require({row["status"] for row in historical["attempts"]} == {"ROLLED_BACK", "COMMITTED"}
+                and sum(row["status"] == "COMMITTED" for row in historical["attempts"]) == 1, str(historical))
+        different_key = execution.recover_group(*forbidden, _id())
+        require(different_key["group_status"] == "COMMITTED" and different_key["request_status"] == "NOT_FOUND"
+                and different_key["receipt"] == receipt, str(different_key))
+        prior_key = execution.recover_group(*forbidden, rolled_back_key)
+        require(prior_key["group_status"] == "COMMITTED" and prior_key["request_status"] == "BOUND"
+                and [record["status"] for record in prior_key["attempts"] if record["request"] == prior_key["request"]]
+                == ["ROLLED_BACK"], str(prior_key))
+        frappe.set_user(observer)
+        other = execution.recover_group(*forbidden, _id())
+        require(other["group_status"] == "COMMITTED" and other["request_status"] == "NOT_FOUND"
+                and other["receipt"] == receipt and not other["can_execute"], str(other))
+        with connection(read_committed=True):
+            confirmation, _ = signoff._sealed(signoff.DECISION, other["confirmation"], company, execution.CONFIRMATION)
+            require(confirmation["actor"] == observer and confirmation["original_actor"] == executor
+                    and confirmation["attempts"][-1]["request"] == historical["request"]
+                    and not frappe.db.exists(signoff.DECISION, other["request"]), str(confirmation))
+        frappe.set_user("Administrator")
+        frappe.db.set_value("User", observer, "enabled", 0)
+        frappe.db.commit()
+        frappe.set_user(observer)
+        denied(frappe.PermissionError, lambda: execution.recover_group(*forbidden, _id()), "access is denied")
 
-    site, settings = frappe.local.site, frappe.conf[item.SETTINGS]
-    barrier = Barrier(2)
-
-    def same_group():
-        with session(site, actors["executor"], company):
-            frappe.conf[item.SETTINGS] = settings
-            barrier.wait(timeout=20)
-            return execution.execute_group(*forbidden, request)
-
-    with ThreadPoolExecutor(2) as pool:
-        attempts = [pool.submit(same_group) for _ in range(2)]
-        receipt, duplicate = (attempt.result(timeout=600) for attempt in attempts)
-    require(receipt == duplicate and receipt["status"] == execution.COMPLETE, str(receipt))
-    require(execution.execute_group(company, plan["id"], plan["digest"], group, request) == receipt,
-            "same request changed committed receipt")
-    require(execution.execute_group(company, plan["id"], plan["digest"], group, _id()) == receipt,
-            "new request for committed group changed receipt")
+        frappe.set_user("Administrator")
+        with connection(read_committed=True):
+            row = frappe.db.get_value(stock.LINK, {"operation_id": stored_entry["operation"]}, ("name", "role"))
+        changed_link, role = row
+        with connection(read_committed=True) as db:
+            db.set_value(stock.LINK, changed_link, "role", "Synthetic damaged link", update_modified=False)
+            db.commit()
+        try:
+            _as(actors, "executor")
+            denied(f.Error, lambda: execution.recover_group(*forbidden, request), "OPENING_RECOVERY_UNVERIFIABLE")
+        finally:
+            frappe.set_user("Administrator")
+            frappe.db.set_value(stock.LINK, changed_link, "role", role, update_modified=False)
+            frappe.db.commit()
+    finally:
+        frappe.set_user("Administrator")
+        frappe.get_doc("User", signer["actor"]).add_roles(OP.OPENING_SIGNOFF.role)
+        frappe.db.commit()
+    _as(actors, "executor")
+    require(_stock_snapshot() == confirmation_before, "historical recovery changed posted facts")
+    require(execution.execute_group(*forbidden, request) == receipt
+            and execution.execute_group(*forbidden, _id()) == receipt, "committed request did not replay safely")
     with connection(read_committed=True):
         facts = Facts(company)
         require(facts.transfers == original_transfers and sum(facts.balances.values()) == 8,
@@ -416,6 +480,9 @@ def verify_architecture(company, actors, references, confirmations, t0, earlier,
                 "original movement history changed")
         versions.verify(company=company)
     print("V1-17B: equal T0 blocked, later T0 posted 3 physical plus 5 original transit, replay verified.", flush=True)
+    print("V1-17B recovery: registration/stock COMMIT loss, unavailable recovery and failure logging, process exit, "
+          "different request/actor, real lock race, revoked signer, disabled recoverer and damaged evidence verified.",
+          flush=True)
 
 
 if __name__ == "__main__":

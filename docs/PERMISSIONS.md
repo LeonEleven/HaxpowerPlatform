@@ -158,3 +158,5 @@ Migration Operate、Migration Review 和 Migration Execute 独立授予，均须
 ## V1-17B 专项执行边界
 
 Opening Execute、当前有效账号和明确 Company ALL 是专项执行资格。独立的实际写入许可绑定事务、公司、签核计划、分组及原生对象，当前只在已识别的合成 CI 环境签发。期初状态及回执按既有私有证据规则受保护。 [执行契约](V1-17B-OPENING-EXECUTION.md)
+
+历史恢复需要恢复人当前具备 Opening Execute 和明确 Company ALL，并处于原有合成隔离边界内。历史结果来自原签核、原执行人与已提交证据。当前专项签核有效性单独用于新增数量审批。恢复确认保留实际核实人身份，原请求绑定及原执行人证据继续保留。 [恢复契约](V1-17B-OPENING-EXECUTION.md#第一轮审查后的执行尝试与历史恢复)

@@ -192,6 +192,9 @@ def _configuration(company, t0=None, skus=None):
 def diagnose_configuration(company, *, t0=None):
     with _read(OP.SYSTEM_MAINTAIN, _company(company)):
         observed, errors = _configuration(company, _time(t0) if t0 else None)
+        voucher_errors = configuration.opening_voucher_errors()
+        observed["material_receipt_type"] = "BLOCKED" if voucher_errors else "VERIFIED"
+        errors.extend(voucher_errors)
         return {"status": "BLOCKED" if errors else "VERIFIED", "codes": errors, "observed": observed}
 
 
@@ -256,6 +259,7 @@ def approve_t0(company, request_id, references, t0, *, approval_reference, movem
 
     def action(control, event):
         f.require(not control.first_group, "OPENING_INITIALIZATION_ALREADY_STARTED")
+        _require_resolved_attempts(company, control)
         now = _now()
         f.require(hold <= min(dt, now), "OPENING_CUTOVER_HOLD_INVALID")
         frozen = _frozen(company, refs)
@@ -400,6 +404,14 @@ def readiness(company, approval_id):
         return {"dimensions": dimensions, "production_acceptance": "PENDING"}
 
 
+def _require_resolved_attempts(company, control):
+    if control.active_plan:
+        from .execution import require_resolved
+
+        plan, _ = _sealed(PLAN, control.active_plan, company)
+        require_resolved(plan)
+
+
 def create_plan(company, request_id, approval_id, *, reason="Prepare approved opening inventory"):
     reason = review.reason(reason)
 
@@ -407,6 +419,7 @@ def create_plan(company, request_id, approval_id, *, reason="Prepare approved op
         f.require(control.t0_approval == approval_id, "OPENING_T0_APPROVAL_INACTIVE")
         f.require(not control.first_group and (not control.active_plan or control.state in TERMINAL),
                   "OPENING_COMPANY_PLAN_EXISTS")
+        _require_resolved_attempts(company, control)
         dimensions, data = _assess(company, approval_id, now=_now())
         f.require(data is not None, _block_reason(dimensions) if data is None else DAMAGE)
         version = int(control.plan_version or 0) + 1
@@ -498,22 +511,43 @@ def _related(kind, identity):
     return frappe.db.get_value(DECISION, {"kind": kind, "reference": identity}, "name", for_update=True)
 
 
-def _exception(company, identity, plan, checksum, user, now, *, signature=None):
+def _exception_evidence(company, identity, plan, checksum, user, signature=None):
     grant, _ = _sealed(DECISION, identity, company, "EXCEPTION_GRANT")
-    f.require(grant["plan"] == plan["id"] and grant["digest"] == checksum and grant["grantee"] == user,
-              "OPENING_EXCEPTION_MISMATCH")
-    f.require(not _related("EXCEPTION_REVOKE", identity), "OPENING_EXCEPTION_REVOKED")
-    f.require(now < review.count_time(grant["expires"]), "OPENING_EXCEPTION_EXPIRED")
-    f.require(_has(OP.OPENING_EXCEPTION_AUTHORIZE, company, grant["actor"])
-              and _has(OP.OPENING_SIGNOFF, company, user), "OPENING_EXCEPTION_PERMISSION_CHANGED")
+    f.require(grant["plan"] == plan["id"] and grant["digest"] == checksum and grant["grantee"] == user
+              and grant["actor"] != user, "OPENING_EXCEPTION_MISMATCH")
     consumed_id = digest(["opening-exception-consumption", identity])
-    if not signature:
-        f.require(not frappe.db.exists(DECISION, consumed_id), "OPENING_EXCEPTION_ALREADY_CONSUMED")
-    else:
+    if signature is not None:
         consumed, _ = _sealed(DECISION, consumed_id, company, "EXCEPTION_CONSUMED")
         f.require(consumed["signature"] == signature and consumed["grant"] == identity
                   and consumed["actor"] == user and consumed["plan"] == plan["id"]
                   and consumed["digest"] == checksum, DAMAGE)
+    return grant, consumed_id
+
+
+def _exception(company, identity, plan, checksum, user, now, *, signature=None):
+    grant, consumed_id = _exception_evidence(company, identity, plan, checksum, user, signature)
+    f.require(not _related("EXCEPTION_REVOKE", identity), "OPENING_EXCEPTION_REVOKED")
+    f.require(now < review.count_time(grant["expires"]), "OPENING_EXCEPTION_EXPIRED")
+    f.require(_has(OP.OPENING_EXCEPTION_AUTHORIZE, company, grant["actor"])
+              and _has(OP.OPENING_SIGNOFF, company, user), "OPENING_EXCEPTION_PERMISSION_CHANGED")
+    if signature is None:
+        f.require(not frappe.db.exists(DECISION, consumed_id), "OPENING_EXCEPTION_ALREADY_CONSUMED")
+
+
+def verify_historical_signature(company, plan, checksum, identity, first_at, last_at):
+    event, _ = _sealed(DECISION, identity, company, "SIGN")
+    signed_at = review.count_time(event["at"])
+    f.require((event["plan"], event["version"], event["digest"]) == (plan["id"], plan["version"], checksum)
+              and signed_at <= first_at, DAMAGE)
+    if event["exception"]:
+        f.require(event["actor"] in plan["evidence"]["preparers"], DAMAGE)
+        grant, _ = _exception_evidence(company, event["exception"], plan, checksum, event["actor"], identity)
+        f.require(review.count_time(grant["at"]) <= signed_at and last_at < review.count_time(grant["expires"]), DAMAGE)
+        if revoked := _related("EXCEPTION_REVOKE", event["exception"]):
+            revocation, _ = _sealed(DECISION, revoked, company, "EXCEPTION_REVOKE")
+            f.require(review.count_time(revocation["at"]) >= last_at, DAMAGE)
+    else:
+        f.require(event["actor"] not in plan["evidence"]["preparers"], DAMAGE)
 
 
 def _require_signable(company, control, plan, checksum):
@@ -653,8 +687,8 @@ def invalidate(company, request_id, identity, checksum, reason):
     return _transition(company, request_id, identity, checksum, reason, "INVALIDATED", {PENDING, SIGNED, "PAUSED"})
 
 
-def validate_execution_in_transaction(database, company, identity, checksum, group, *, include_progress=False):
-    """Validate the immutable plan on the actual write transaction and retain the stock lock."""
+def execution_subject(database, company, identity, checksum, group):
+    """Take the common transaction locks and authorize the current opening actor."""
     f.require(database is frappe.local.db and getattr(database, "hp_read_committed", False)
               and database.sql("SELECT @@in_transaction")[0][0],
               "OPENING_EXECUTION_TRANSACTION_REQUIRED")
@@ -662,16 +696,29 @@ def validate_execution_in_transaction(database, company, identity, checksum, gro
     _authorize(OP.OPENING_EXECUTE, company)
     control = _control(company)
     plan = _active(company, control, identity, checksum, started=True)
-    progress = _revalidate(company, control, plan, now=_now())
+    from .execution import _group
+
+    _group(plan["evidence"], group)
+    return plan, control
+
+
+def execution_qualification(company, control, plan, checksum, group):
     now = _now()
     valid, code = _current_signature(company, control, plan, checksum, now)
     f.require(valid, code)
     f.require(now >= review.count_time(plan["evidence"]["t0"]), "OPENING_EXECUTION_T0_FUTURE")
     if plan["evidence"]["group_rule"] == grouping.LEGACY:
         grouping.check_legacy(plan["evidence"])
-    from .execution import _group
+    if group != "ZERO":
+        errors = configuration.opening_voucher_errors()
+        f.require(not errors, errors[0] if errors else DAMAGE)
 
-    _group(plan["evidence"], group)
+
+def validate_execution_in_transaction(database, company, identity, checksum, group, *, include_progress=False):
+    """Validate the immutable plan on the actual write transaction and retain the stock lock."""
+    plan, control = execution_subject(database, company, identity, checksum, group)
+    progress = _revalidate(company, control, plan, now=_now())
+    execution_qualification(company, control, plan, checksum, group)
     return (plan, control, progress) if include_progress else plan
 
 

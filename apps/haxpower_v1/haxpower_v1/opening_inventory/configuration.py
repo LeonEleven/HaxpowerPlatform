@@ -206,3 +206,10 @@ def managed_items(company, required_skus):
             result[name] = {"error": "OPENING_CONFIG_ITEM_MAPPING"}
             errors.add("OPENING_CONFIG_ITEM_MAPPING")
     return result, sorted(errors)
+
+
+def opening_voucher_errors():
+    from ..adapters.erpnext.stock_entry import RECEIPT
+
+    entry = frappe.db.get_value("Stock Entry Type", RECEIPT, ("purpose", "add_to_transit"), for_update=True)
+    return [] if entry == (RECEIPT, 0) else ["OPENING_CONFIG_MATERIAL_RECEIPT_TYPE"]

@@ -24,13 +24,17 @@ from ..inventory.posting import batch_input, selection
 from ..inventory.read.facts import Facts
 from ..migration.formats import digest
 from ..warehouse.persistence import LOCATION
-from . import ACTION, formats as f, grouping, review, signoff, store
+from . import ACTION, company_evidence, formats as f, review, signoff, store
 from .targets import FORMAL_UNIT_LIMITS
 
 GROUP = "OPENING_GROUP"
 REQUEST = "OPENING_EXECUTION_REQUEST"
 UNCERTAIN = "OPENING_COMMIT_UNCERTAIN"
 RESOLVED = "OPENING_COMMIT_RESOLVED"
+BINDING = "OPENING_ATTEMPT_REQUEST"
+ATTEMPT = "OPENING_EXECUTION_ATTEMPT"
+OUTCOME = "OPENING_ATTEMPT_OUTCOME"
+CONFIRMATION = "OPENING_RECOVERY_CONFIRMATION"
 COMPLETE = "AWAITING_RECONCILIATION"
 EXECUTING = "EXECUTING"
 PAUSED = "PAUSED"
@@ -254,9 +258,11 @@ def verified_progress(control, plan):
         and [entry["sequence"] for entry in ordered] == list(range(1, len(ordered) + 1)),
         DAMAGE,
     )
-    for signature in {entry["signature"] for entry in ordered}:
-        event, _ = signoff._sealed(signoff.DECISION, signature, company, "SIGN")
-        f.require((event["plan"], event["version"], event["digest"]) == (plan["id"], plan["version"], plan_digest), DAMAGE)
+    signature_windows = defaultdict(list)
+    for entry in ordered:
+        signature_windows[entry["signature"]].append(review.count_time(entry["at"]))
+    for signature, times in signature_windows.items():
+        signoff.verify_historical_signature(company, plan, plan_digest, signature, min(times), max(times))
     keys = set()
     for entry in ordered:
         for row in entry["created"]:
@@ -377,148 +383,366 @@ def _receipt(entry):
     return {key: entry[key] for key in ("id", "plan", "group", "digest", "t0", "at", "status", "sequence", "document")}
 
 
-def _uncertain(company, identity, group):
-    events = frappe.db.get_values(
+def _event(company, identity, kind):
+    if frappe.db.exists(signoff.DECISION, identity):
+        return signoff._sealed(signoff.DECISION, identity, company, kind)[0]
+    return None
+
+
+def _seal(event, reference):
+    store.seal(signoff.DECISION, event["id"], event, kind=event["kind"],
+               subject=signoff._subject(event["company"]), reference=reference)
+
+
+def _binding_id(request):
+    return digest([BINDING, request])
+
+
+def _request_state(plan, group, actor, key):
+    company = plan["company"]
+    request = _request_id(company, actor, key)
+    expected = dict(company=company, plan=plan["id"], digest=digest(plan), group=group, actor=actor)
+    binding = _event(company, _binding_id(request), BINDING)
+    replay = _event(company, request, REQUEST)
+    for event in (binding, replay):
+        if event:
+            f.require(all(event[field] == value for field, value in expected.items()),
+                      "OPENING_EXECUTION_REQUEST_CONFLICT")
+    if binding:
+        f.require(binding["request"] == request and binding["t0"] == plan["evidence"]["t0"]
+                  and binding["payload"] == digest(expected | {"t0": binding["t0"]}), DAMAGE)
+    return expected, request, binding, replay
+
+
+def _outcome(company, attempt):
+    outcome = _event(company, digest([OUTCOME, attempt["id"]]), OUTCOME)
+    if outcome:
+        f.require(all(outcome[field] == attempt[field] for field in (
+            "company", "plan", "digest", "group", "request", "actor", "t0", "payload",
+        )) and outcome["attempt"] == attempt["id"] and outcome["status"] in {"COMMITTED", "ROLLED_BACK"}, DAMAGE)
+    return outcome
+
+
+def _attempts(plan, group):
+    company, identity = plan["company"], plan["id"]
+    checksum = digest(plan)
+    for name in frappe.db.get_values(
+        signoff.DECISION, {"subject": signoff._subject(company), "kind": ATTEMPT,
+                          "reference": _group_id(identity, group)},
+        "name", pluck=True, order_by="creation asc, name asc", for_update=True,
+    ):
+        attempt, _ = signoff._sealed(signoff.DECISION, name, company, ATTEMPT)
+        expected = dict(company=company, plan=identity, digest=checksum, group=group,
+                        actor=attempt["actor"], t0=plan["evidence"]["t0"])
+        binding = _event(company, _binding_id(attempt["request"]), BINDING)
+        f.require(all(attempt[field] == value for field, value in expected.items())
+                  and attempt["payload"] == digest(expected) and attempt["status"] == "PENDING"
+                  and binding and binding["request"] == attempt["request"]
+                  and all(binding[field] == attempt[field] for field in (*expected, "payload")), DAMAGE)
+        yield attempt, _outcome(company, attempt)
+
+
+def _legacy_uncertain(company, identity, group):
+    for name in frappe.db.get_values(
         signoff.DECISION, {"subject": signoff._subject(company), "kind": UNCERTAIN, "reference": identity},
         "name", pluck=True, order_by="name", for_update=True,
-    )
-    for name in events:
+    ):
         entry, _ = signoff._sealed(signoff.DECISION, name, company, UNCERTAIN)
-        if entry["group"] != group:
-            continue
-        resolved = digest([RESOLVED, name])
-        if not frappe.db.exists(signoff.DECISION, resolved):
-            yield name
+        if entry["group"] == group and not frappe.db.exists(signoff.DECISION, digest([RESOLVED, name])):
+            yield entry
 
 
-def _stage(db, company, identity, checksum, group, request, *, recover, acknowledge=False):
+def require_resolved(plan):
+    """Keep an active plan reachable for recovery until its attempts are settled."""
+    for group in plan["evidence"]["groups"] or (ZERO,):
+        f.require(not any(outcome is None for _, outcome in _attempts(plan, group))
+                  and not any(_legacy_uncertain(plan["company"], plan["id"], group)),
+                  "OPENING_COMMIT_RECOVERY_REQUIRED")
+
+
+def _resolve(attempt, status, *, receipt=None, code=None):
+    event = {field: attempt[field] for field in (
+        "company", "plan", "digest", "group", "request", "actor", "t0", "payload",
+    )}
+    event.update(id=digest([OUTCOME, attempt["id"]]), kind=OUTCOME, attempt=attempt["id"],
+                 status=status, receipt=receipt, code=code, confirmed_by=frappe.session.user,
+                 at=signoff._stamp(signoff._now()))
+    _seal(event, attempt["id"])
+    return event
+
+
+def _check_group_evidence(plan, group, entry, attempts, replay):
+    committed = [(attempt, outcome) for attempt, outcome in attempts if outcome and outcome["status"] == "COMMITTED"]
+    f.require(all(outcome is None or outcome["status"] == "COMMITTED" or outcome["receipt"] is None
+                  for _, outcome in attempts), DAMAGE)
+    if entry and entry.get("attempt"):
+        f.require(len(committed) == 1, DAMAGE)
+        attempt, outcome = committed[0]
+        request = _event(plan["company"], attempt["request"], REQUEST)
+        f.require((attempt["id"], attempt["actor"], outcome["receipt"]) == (
+            entry["attempt"], entry["actor"], entry["id"],
+        ) and request and all(request[field] == attempt[field] for field in (
+            "company", "plan", "digest", "group", "actor",
+        )) and request["receipt"] == entry["id"] and request["attempt"] == attempt["id"], DAMAGE)
+        f.require(all(outcome is not None for _, outcome in attempts), DAMAGE)
+    else:
+        f.require(not committed, DAMAGE)
+    if replay:
+        f.require(entry and replay["receipt"] == _group_id(plan["id"], group), DAMAGE)
+
+
+def _check_history(plan, progress):
+    data = plan["evidence"]
+    original = data["baseline"]
+    handoffs = {(row["line"]["document_id"], row["line"]["line_id"]): row["handoff"]
+                for row in original["handoffs"].values()}
+    try:
+        actual = company_evidence.stock_baseline(plan["company"], data["positions"], handoffs, execution=progress)
+        progress.verify_baseline_timing(actual)
+        f.require(all(actual[key] == value for key, value in original.items()), DAMAGE)
+    except (StockError, f.Error) as error:
+        raise f.Error("OPENING_RECOVERY_UNVERIFIABLE") from error
+
+
+def _alias(expected, request, entry, *, attempt=None):
+    event = dict(expected, id=request, kind=REQUEST, receipt=entry["id"])
+    if attempt:
+        event["attempt"] = attempt
+    _seal(event, entry["plan"])
+
+
+def _register(db, company, identity, checksum, group, key, attempt_id):
+    _isolate(company)
+    plan, control = signoff.execution_subject(db, company, identity, checksum, group)
+    expected, request, binding, replay = _request_state(plan, group, frappe.session.user, key)
+    attempts = list(_attempts(plan, group))
+    f.require(not any(outcome is None for _, outcome in attempts)
+              and not any(_legacy_uncertain(company, identity, group)), "OPENING_COMMIT_RECOVERY_REQUIRED")
+    if frappe.db.exists(signoff.DECISION, _group_id(identity, group)) or replay:
+        _, _, progress = signoff.validate_execution_in_transaction(db, company, identity, checksum, group,
+                                                                     include_progress=True)
+        entry = progress.receipts.get(group)
+        _check_group_evidence(plan, group, entry, attempts, replay)
+        f.require(entry, DAMAGE)
+        if not replay:
+            _alias(expected, request, entry)
+        return _receipt(entry), not replay
+    _check_group_evidence(plan, group, None, attempts, replay)
+    signoff.execution_qualification(company, control, plan, checksum, group)
+    expected["t0"] = plan["evidence"]["t0"]
+    fields = dict(expected, request=request, payload=digest(expected), at=signoff._stamp(signoff._now()))
+    if not binding:
+        _seal(dict(fields, id=_binding_id(request), kind=BINDING), identity)
+    _seal(dict(fields, id=attempt_id, kind=ATTEMPT, status="PENDING"), _group_id(identity, group))
+    return None, True
+
+
+def _stage(db, company, identity, checksum, group, key, attempt_id):
     _isolate(company)
     plan, control, progress = signoff.validate_execution_in_transaction(
         db, company, identity, checksum, group, include_progress=True,
     )
     actor = frappe.session.user
-    name = _request_id(company, actor, request)
-    replay_result = None
-    if frappe.db.exists(signoff.DECISION, name):
-        replay, _ = signoff._sealed(signoff.DECISION, name, company, REQUEST)
-        f.require((replay["plan"], replay["group"], replay["digest"], replay["actor"])
-                  == (identity, group, checksum, actor), "OPENING_EXECUTION_REQUEST_CONFLICT")
-        f.require(group in progress.receipts and replay["receipt"] == progress.receipts[group]["id"], DAMAGE)
-        replay_result = _receipt(progress.receipts[group])
-    unresolved = list(_uncertain(company, identity, group))
-    entry = progress.receipts.get(group)
-    if recover:
-        if acknowledge:
-            for event in unresolved:
-                resolved = dict(id=digest([RESOLVED, event]), kind=RESOLVED, company=company, plan=identity,
-                                digest=checksum, group=group, actor=actor, event=event,
-                                status="COMMITTED" if entry else "NOT_COMMITTED", at=signoff._stamp(signoff._now()))
-                store.seal(signoff.DECISION, resolved["id"], resolved, kind=RESOLVED,
-                           subject=signoff._subject(company), reference=event)
-        return replay_result, bool(acknowledge and unresolved)
-    if replay_result is not None:
-        return replay_result, False
-    if entry is None:
-        f.require(not unresolved, "OPENING_COMMIT_RECOVERY_REQUIRED")
-        fields = dict(parent=None, document=None, operation=None, stock_request=None, facts=None,
-                      created=[], bins=[], lines=[])
-        if group != ZERO:
-            try:
-                fields = _stage_quantity(db, plan, group, request, actor)
-            except frappe.PermissionError as error:
-                raise f.Error("OPENING_NATIVE_PERMISSION_DENIED") from error
-        # Time can expire even while the locked transaction is progressing.
-        at = signoff._now()
-        signoff._authorize(policy.Operation.OPENING_EXECUTE, company)
-        valid, code = signoff._current_signature(company, control, plan, checksum, at)
-        f.require(valid, code)
-        size = len(progress.receipts) + 1
-        state = COMPLETE if size == max(1, len(plan["evidence"]["groups"])) else EXECUTING
-        entry = dict(
-            id=_group_id(identity, group), company=company, kind=GROUP, actor=actor, plan=identity,
-            digest=checksum, group=group, signature=control.signature, t0=plan["evidence"]["t0"],
-            at=signoff._stamp(at), status=state, sequence=size,
-            baseline_timing=progress.baseline_timing, **fields,
+    expected, request, binding, replay = _request_state(plan, group, actor, key)
+    attempts = list(_attempts(plan, group))
+    pending = [attempt for attempt, outcome in attempts if outcome is None]
+    f.require(len(pending) == 1 and (pending[0]["id"], pending[0]["request"], pending[0]["actor"])
+              == (attempt_id, request, actor), "OPENING_ATTEMPT_INACTIVE")
+    f.require(binding and not replay and group not in progress.receipts, DAMAGE)
+    _check_group_evidence(plan, group, None, attempts, replay)
+    fields = dict(parent=None, document=None, operation=None, stock_request=None, facts=None,
+                  created=[], bins=[], lines=[])
+    if group != ZERO:
+        try:
+            fields = _stage_quantity(db, plan, group, key, actor)
+        except frappe.PermissionError as error:
+            raise f.Error("OPENING_NATIVE_PERMISSION_DENIED") from error
+    at = signoff._now()
+    signoff._authorize(policy.Operation.OPENING_EXECUTE, company)
+    valid, code = signoff._current_signature(company, control, plan, checksum, at)
+    f.require(valid, code)
+    size = len(progress.receipts) + 1
+    state = COMPLETE if size == max(1, len(plan["evidence"]["groups"])) else EXECUTING
+    entry = dict(
+        expected, id=_group_id(identity, group), kind=GROUP, signature=control.signature,
+        t0=plan["evidence"]["t0"], attempt=attempt_id, at=signoff._stamp(at),
+        status=state, sequence=size, baseline_timing=progress.baseline_timing, **fields,
+    )
+    _seal(entry, identity)
+    _alias(expected, request, entry, attempt=attempt_id)
+    _resolve(pending[0], "COMMITTED", receipt=entry["id"])
+    signoff._update(control, first_group=control.first_group or entry["id"], state=state)
+    return _receipt(entry)
+
+
+def _recover(db, company, identity, checksum, group, key, *, attempt_id=None, failure=None):
+    _isolate(company)
+    plan, control = signoff.execution_subject(db, company, identity, checksum, group)
+    _, request, binding, replay = _request_state(plan, group, frappe.session.user, key)
+    try:
+        progress = verified_progress(control, plan)
+        entry = progress.receipts.get(group)
+        attempts = list(_attempts(plan, group))
+        _check_group_evidence(plan, group, entry, attempts, replay)
+        approved, approved_digest = signoff._sealed(signoff.DECISION, plan["evidence"]["t0_approval"],
+                                                    company, "T0_APPROVAL")
+        f.require(approved_digest == plan["evidence"]["t0_approval_digest"]
+                  and approved["t0"] == plan["evidence"]["t0"], DAMAGE)
+        _check_history(plan, progress)
+    except (StockError, f.Error, frappe.DoesNotExistError, KeyError, TypeError) as error:
+        raise f.Error("OPENING_RECOVERY_UNVERIFIABLE") from error
+    pending = [(attempt, outcome) for attempt, outcome in attempts if outcome is None]
+    f.require(len(pending) <= 1, "OPENING_RECOVERY_UNVERIFIABLE")
+    changed = False
+    results = []
+    for attempt, outcome in attempts:
+        if outcome is None and (attempt_id is None or attempt["id"] == attempt_id):
+            f.require(not entry, "OPENING_RECOVERY_UNVERIFIABLE")
+            outcome = _resolve(attempt, "ROLLED_BACK", code=failure)
+            changed = True
+        results.append(dict(
+            id=attempt["id"], request=attempt["request"], actor=attempt["actor"], at=attempt["at"],
+            status=outcome["status"] if outcome else "PENDING",
+            confirmed_by=outcome["confirmed_by"] if outcome else None,
+        ))
+    if attempt_id is not None:
+        f.require(any(result["id"] == attempt_id for result in results), "OPENING_RECOVERY_UNVERIFIABLE")
+    else:
+        # Older observations carry no attempt/request ID. Record only the group outcome.
+        for event in _legacy_uncertain(company, identity, group):
+            _seal(dict(id=digest([RESOLVED, event["id"]]), company=company, kind=RESOLVED, plan=identity,
+                       digest=checksum, group=group, actor=event["actor"], confirmed_by=frappe.session.user,
+                       event=event["id"], group_status="COMMITTED" if entry else "NOT_COMMITTED",
+                       at=signoff._stamp(signoff._now())), event["id"])
+            changed = True
+    if changed and not entry and control.state in {signoff.SIGNED, EXECUTING, PAUSED}:
+        signoff._update(control, state=PAUSED)
+
+    blocked = None
+    try:
+        signoff.execution_qualification(company, control, plan, checksum, group)
+        if not entry and attempt_id is None:
+            signoff._revalidate(company, control, plan, now=signoff._now())
+    except (f.Error, frappe.DoesNotExistError) as error:
+        blocked = str(error) if isinstance(error, f.Error) else DAMAGE
+
+    if replay:
+        request_status = "COMMITTED" if replay.get("attempt") else "REPLAY_BOUND"
+    else:
+        request_status = "BOUND" if binding else "NOT_FOUND"
+    result = dict(group_status="COMMITTED" if entry else "NOT_COMMITTED", receipt=_receipt(entry) if entry else None,
+                  request_status=request_status, request=request, attempts=results, recovery_status="VERIFIED",
+                  execution_block=blocked, can_execute=not entry and not blocked and all(
+                      result["status"] != "PENDING" for result in results
+                  ))
+    if attempt_id is None or entry:
+        projection = dict(
+            company=company, plan=identity, digest=checksum, group=group, t0=plan["evidence"]["t0"],
+            actor=frappe.session.user, request=request, request_status=request_status,
+            group_status=result["group_status"], receipt=entry["id"] if entry else None,
+            original_actor=entry["actor"] if entry else None, attempts=results, execution_block=blocked,
         )
-        store.seal(signoff.DECISION, entry["id"], entry, kind=GROUP, subject=signoff._subject(company),
-                   reference=identity)
-        signoff._update(control, first_group=control.first_group or entry["id"], state=state)
-    replay = dict(id=name, company=company, kind=REQUEST, actor=actor, plan=identity, group=group,
-                  digest=checksum, receipt=entry["id"])
-    store.seal(signoff.DECISION, name, replay, kind=REQUEST, subject=signoff._subject(company), reference=identity)
-    return _receipt(entry), True
+        event_id = digest([CONFIRMATION, projection])
+        saved = _event(company, event_id, CONFIRMATION)
+        if saved:
+            f.require(all(saved[field] == value for field, value in projection.items()), DAMAGE)
+        else:
+            _seal(dict(projection, id=event_id, kind=CONFIRMATION, at=signoff._stamp(signoff._now())), _group_id(identity, group))
+            changed = True
+        result["confirmation"] = event_id
+    return result, changed
 
 
-def _record_failure(company, identity, checksum, group, *, code, status):
-    # Independent failure audit after the native transaction has closed.
+def _record_failure(company, identity, checksum, group, *, code):
+    """Supplemental audit. The attempt is already durable before any native work."""
     with connection(read_committed=True) as db, store.quiet():
         _isolate(company)
-        lock_stock_writes(company)
-        signoff._authorize(policy.Operation.OPENING_EXECUTE, company)
-        control = signoff._control(company)
-        plan = signoff._active(company, control, identity, checksum, started=True)
-        _group(plan["evidence"], group)
+        _, control = signoff.execution_subject(db, company, identity, checksum, group)
         if control.state in {signoff.SIGNED, EXECUTING, PAUSED} and not frappe.db.exists(
             signoff.DECISION, _group_id(identity, group),
         ):
             signoff._update(control, state=PAUSED)
-        failure = dict(id=uuid4().hex, company=company,
-                       kind=UNCERTAIN if status == "UNKNOWN" else "OPENING_EXECUTION_FAILURE", plan=identity,
-                       group=group, digest=checksum, actor=frappe.session.user, code=code, status=status,
+        failure = dict(id=uuid4().hex, company=company, kind="OPENING_EXECUTION_FAILURE", plan=identity,
+                       group=group, digest=checksum, actor=frappe.session.user, code=code,
                        at=signoff._stamp(signoff._now()))
-        store.seal(signoff.DECISION, failure["id"], failure, kind=failure["kind"],
-                   subject=signoff._subject(company), reference=identity)
+        _seal(failure, identity)
         kernel._commit(db)
 
 
+def _error_code(error):
+    if isinstance(error, (frappe.QueryDeadlockError, frappe.QueryTimeoutError)):
+        return "OPENING_RETRY_REQUIRED"
+    return str(error) if isinstance(error, (f.Error, StockError)) else "OPENING_EXECUTION_FAILED"
+
+
+def _audit_failure(company, identity, checksum, group, code):
+    if code not in {"OPENING_EXECUTION_REQUEST_CONFLICT", "OPENING_COMMIT_RECOVERY_REQUIRED"}:
+        try:
+            _record_failure(company, identity, checksum, group, code=code)
+        except Exception:
+            pass
+
+
 def execute_group(company, identity, checksum, group, request_id):
-    """Execute one sealed group or verify a replay under the shared site guard."""
+    """Register a durable fence, then admit one stock transaction under the same lock."""
     company = signoff._company(company)
     f.require(isinstance(group, str) and isinstance(request_id, str) and KEY.fullmatch(request_id),
               "OPENING_EXECUTION_REQUEST_INVALID")
+    attempt = uuid4().hex
+    registration_commit = False
+    try:
+        with connection(read_committed=True) as db, store.quiet():
+            replay, changed = _register(db, company, identity, checksum, group, request_id, attempt)
+            if changed:
+                registration_commit = True
+                kernel._commit(db)
+            if replay is not None:
+                return replay
+    except frappe.PermissionError:
+        if not registration_commit:
+            raise
+        raise f.Error("OPENING_ATTEMPT_REGISTRATION_UNKNOWN") from None
+    except Exception as error:
+        if registration_commit:
+            raise f.Error("OPENING_ATTEMPT_REGISTRATION_UNKNOWN") from None
+        code = _error_code(error)
+        _audit_failure(company, identity, checksum, group, code)
+        raise f.Error(code) from None
+
     commit_attempted = False
     try:
         with connection(read_committed=True) as db, store.quiet():
-            result, changed = _stage(db, company, identity, checksum, group, request_id, recover=False)
-            if changed:
-                commit_attempted = True
-                kernel._commit(db)
-            return result
+            result = _stage(db, company, identity, checksum, group, request_id, attempt)
+            commit_attempted = True
+            kernel._commit(db)
+        return result
     except Exception as error:
-        if commit_attempted:
-            try:
-                with connection(read_committed=True) as db, store.quiet():
-                    result, _ = _stage(db, company, identity, checksum, group, request_id, recover=True)
-            except Exception:
-                try:
-                    _record_failure(company, identity, checksum, group, code="OPENING_COMMIT_UNKNOWN", status="UNKNOWN")
-                except Exception:
-                    pass
-                raise f.Error("OPENING_COMMIT_UNKNOWN") from None
-            if result:
-                return result
-            code = "OPENING_COMMIT_ROLLED_BACK"
-        else:
-            if isinstance(error, frappe.PermissionError):
-                raise
-            if isinstance(error, (frappe.QueryDeadlockError, frappe.QueryTimeoutError)):
-                code = "OPENING_RETRY_REQUIRED"
-            else:
-                code = str(error) if isinstance(error, (f.Error, StockError)) else "OPENING_EXECUTION_FAILED"
-        if code not in {"OPENING_EXECUTION_REQUEST_CONFLICT", "OPENING_COMMIT_RECOVERY_REQUIRED"}:
-            try:
-                _record_failure(company, identity, checksum, group, code=code, status="ROLLED_BACK")
-            except Exception:
-                pass
+        code = "OPENING_COMMIT_ROLLED_BACK" if commit_attempted else _error_code(error)
+        try:
+            with connection(read_committed=True) as db, store.quiet():
+                result, changed = _recover(db, company, identity, checksum, group, request_id,
+                                           attempt_id=attempt, failure=code)
+                if changed:
+                    kernel._commit(db)
+        except Exception:
+            _audit_failure(company, identity, checksum, group, "OPENING_COMMIT_UNKNOWN")
+            raise f.Error("OPENING_COMMIT_UNKNOWN") from None
+        if any(row["id"] == attempt and row["status"] == "COMMITTED" for row in result["attempts"]):
+            return result["receipt"]
+        _audit_failure(company, identity, checksum, group, code)
+        if isinstance(error, frappe.PermissionError):
+            raise
         raise f.Error(code) from None
 
 
 def recover_group(company, identity, checksum, group, request_id):
-    """Confirm a durable request outcome and acknowledge any ambiguous group attempt."""
+    """Verify group truth and request/attempt history without admitting quantity writes."""
     f.require(isinstance(request_id, str) and KEY.fullmatch(request_id), "OPENING_EXECUTION_REQUEST_INVALID")
     with connection(read_committed=True) as db, store.quiet():
-        result, changed = _stage(db, signoff._company(company), identity, checksum, group, request_id,
-                                 recover=True, acknowledge=True)
+        result, changed = _recover(db, signoff._company(company), identity, checksum, group, request_id)
         if changed:
-            kernel._commit(db)
-        return result or {"status": "NOT_COMMITTED"}
+            try:
+                kernel._commit(db)
+            except Exception:
+                raise f.Error("OPENING_RECOVERY_CONFIRMATION_UNKNOWN") from None
+        return result

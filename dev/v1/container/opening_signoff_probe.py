@@ -435,10 +435,17 @@ def multi(site):
         from haxpower_v1.opening_inventory import execution
         _as(actors, "executor")
         request = _id()
-        zero = execution.execute_group(company, plan["id"], plan["digest"], execution.ZERO, request)
-        require(zero["status"] == execution.COMPLETE and zero["document"] is None
-                and execution.recover_group(company, plan["id"], plan["digest"], execution.ZERO, request) == zero,
-                "zero initialization lacked durable replay evidence")
+        from opening_recovery_probe import abandon, interrupt_commit
+
+        args = company, plan["id"], plan["digest"], execution.ZERO
+        abandon(args, request, "before_stock_transaction")
+        denied(f.Error, lambda: execution.execute_group(*args, _id()), "OPENING_COMMIT_RECOVERY_REQUIRED")
+        absent = execution.recover_group(*args, request)
+        require(absent["group_status"] == "NOT_COMMITTED" and absent["can_execute"], str(absent))
+        interrupt_commit(args, request, phase="stock", committed=True, recovery_unavailable=True)
+        zero = execution.recover_group(*args, request)
+        require(zero["group_status"] == "COMMITTED" and zero["receipt"]["status"] == execution.COMPLETE
+                and zero["receipt"]["document"] is None, "zero initialization lacked durable replay evidence")
         _as(actors, "authority")
         denied(f.Error, lambda: signoff.approve_t0(
             company, _id(), [first, second], t0.isoformat(), approval_reference=NOTE, movement_control=NOTE,
