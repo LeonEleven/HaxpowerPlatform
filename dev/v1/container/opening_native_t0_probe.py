@@ -140,6 +140,7 @@ def probe(*, architecture=False):
         sku, _ = Targets(company, {}).source_sku(dataset + "/DEMO", source["material_id"])
         sku_code = frappe.db.get_value(SKU, sku, "code")
         leaf = frappe.db.get_value(LOCATION, first, "native_warehouse")
+
         def approve_if_required(result):
             if result.status == "Pending Approval":
                 return approval_service.approve(approval_service.Decision(
@@ -202,7 +203,7 @@ def probe(*, architecture=False):
         references = [frozen, empties]
         confirmations = {frozen["task"]: {actors["counter"]: dict(user=actors["counter"], evidence=NOTE)}}
         if architecture:
-            verify_architecture(company, actors, references, confirmations, t0, earlier, sku, leaf, first)
+            verify_architecture(company, actors, references, confirmations, t0, earlier, sku, first)
             return
         approval = signoff.approve_t0(
             company, _id(), references, t0.isoformat(), approval_reference=NOTE,
@@ -258,7 +259,7 @@ def probe(*, architecture=False):
         print("Fresh independent connection confirms native and domain facts unchanged", flush=True)
         return dict(company=company, plan=plan, group=group, actors=actors, references=references,
                     confirmations=confirmations, t0=t0.isoformat(), earlier=earlier.isoformat(),
-                    sku=sku, leaf=leaf, first=first)
+                    sku=sku, first=first)
 
 
 def verify_legacy(fixture):
@@ -283,7 +284,7 @@ def verify_legacy(fixture):
         signoff.revoke(company, _id(), identity, checksum, NOTE)
         verify_architecture(company, actors, fixture["references"], fixture["confirmations"],
                             datetime.fromisoformat(fixture["t0"]), datetime.fromisoformat(fixture["earlier"]),
-                            fixture["sku"], fixture["leaf"], fixture["first"])
+                            fixture["sku"], fixture["first"])
         _as(actors, "signer")
         history = signoff.review_plan(company, identity, checksum, category="BUCKETS")
         require(not history["current"] and history["entries"] == page["entries"],
@@ -291,7 +292,7 @@ def verify_legacy(fixture):
     print("V1-17B upgrade: sealed 0.20.0 plan preserved, conflict denied and new signed T0 executed.", flush=True)
 
 
-def verify_architecture(company, actors, references, confirmations, t0, earlier, sku, leaf, location):
+def verify_architecture(company, actors, references, confirmations, t0, earlier, sku, location):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
 

@@ -150,14 +150,15 @@ def main(action, site):
                 ignore_permissions=True
             )
             frappe.db.commit()
-        elif action in {"opening", "opening-signoff", "opening-upgrade-baseline", "opening-recovered"}:
+        elif action in {"opening", "opening-signoff", "opening-upgrade-baseline", "opening-recovered", "opening-execution-small"}:
             from opening_probe import recovered, run as opening
 
             if action == "opening-recovered":
                 recovered()
             else:
-                opening(site, with_signoff=action == "opening-signoff",
-                        preparation_only=action == "opening-upgrade-baseline")
+                opening(site, with_signoff=action in {"opening-signoff", "opening-execution-small"},
+                        preparation_only=action == "opening-upgrade-baseline",
+                        execute_small=action == "opening-execution-small")
         elif action in {"opening-native-t0", "opening-native-t0-historical", "opening-execution-upgrade"}:
             from opening_native_t0_probe import probe, verify_legacy
 

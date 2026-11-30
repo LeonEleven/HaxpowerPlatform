@@ -226,7 +226,7 @@ def _count_rows(rows):
     return values
 
 
-def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only=False):
+def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only=False, execute_small=False):
     _ensure_native_units()
     tag = _id()[:8]
     tables = demo.sources(size=1000 if scale else 24, anomalies=not scale)
@@ -296,6 +296,12 @@ def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only
             discovery = dict(sample, row_key=None, discovery_key=_id(), actual="100000", batch_type="BATCH", batch_no="Discovery",
                              counted_at="2026-01-02T03:10:05+08:00")
             entries.extend([discovery, dict(discovery, discovery_key=_id(), counted_at="2026-01-02T03:11:05+08:00")])
+            if execute_small:
+                entries[-2]["actual"], entries[-1]["actual"] = "60000", "50001"
+                entries.extend([
+                    dict(discovery, discovery_key=_id(), actual="2", batch_no="Another opening lot"),
+                    dict(discovery, discovery_key=_id(), actual="3", batch_type="NO_BATCH", batch_no=None),
+                ])
         actual = _count_book(state, "BLIND", entries)
         state = (_step(service.upload_count, state, "actual.xlsx", actual) if scale else
                  _concurrent_count(site, state, actors["counter"], actual, frappe.conf[item.SETTINGS]))
@@ -344,9 +350,9 @@ def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only
         if with_signoff:
             from opening_signoff_probe import run as signoff
 
-            first_plan = signoff(site, company, actors, verified, scale=scale)
+            first_plan = signoff(site, company, actors, verified, scale=scale, execute_small=execute_small)
             _as(actors, "freezer")
-        if not scale and not preparation_only:
+        if not scale and not preparation_only and not execute_small:
             require(any(row["result"]["actual"] == "200000" for row in groups.values()),
                     "per-line limit was applied to the entire bucket")
             _negative_checks(task, frozen, approved, actors, company, locations, before)
@@ -368,10 +374,12 @@ def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only
 
                 company_dispositions(company, dataset, locations, actors, tables)
             handoff(company, dataset, locations, actors, tables, site=site if with_signoff else None)
+        outcome = ("Preparation kept stock facts unchanged before the execution probe."
+                   if with_signoff and (scale or execute_small) else "Existing stock facts unchanged.")
         print(f"V1-16C opening: source={len(proposed)}, source issues={sum(bool(row['issues']) for row in proposed.values())}, "
               f"disposed={len(dispositions)}, physical exclusions={len(exclusions)}, final blockers=0, count rows={len(entries)}, buckets={len(groups)}, "
               f"zero buckets={zero}, preparation={counting_started - started:.2f}s, "
-              f"end-to-end={monotonic() - started:.2f}s. Existing stock facts unchanged.", flush=True)
+              f"end-to-end={monotonic() - started:.2f}s. {outcome}", flush=True)
     frappe.set_user("Administrator")
 
 

@@ -370,8 +370,11 @@ def verify_http(site):
             ("opening Decision Desk write", "POST", "/api/method/frappe.desk.form.save.savedocs",
              {"doc": frappe.as_json({"doctype": "HP V1 Opening Decision", "kind": "SIGN"}), "action": "Save"}),
             *((f"opening {method} internal RPC", "POST", f"/api/method/haxpower_v1.opening_inventory.signoff.{method}", {})
-              for method in ("approve_configuration", "approve_t0", "create_plan", "review_plan", "sign",
+              for method in ("approve_configuration", "approve_t0", "diagnose_t0", "create_plan", "review_plan", "sign",
                              "grant_exception", "revoke_exception", "execution_readiness")),
+            *((f"opening {method} internal RPC", "POST", f"/api/method/haxpower_v1.opening_inventory.execution.{method}",
+               {"company": company, "identity": "a" * 32, "checksum": "a" * 64, "group": "ZERO", "request_id": "probe"})
+              for method in ("execute_group", "recover_group")),
             ("operation trace internal RPC", "POST", "/api/method/haxpower_v1.inventory.operations.trace.detail", {}),
             ("internal transfer submission", "POST", "/api/method/haxpower_v1.inventory.transfer.service.submit", {}),
             ("native Workflow action", "POST", "/api/method/frappe.model.workflow.apply_workflow",

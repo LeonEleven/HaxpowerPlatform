@@ -270,6 +270,7 @@ def integration():
     inspect("opening-signoff", SITE)
     inspect("opening-signoff-multi", SITE)
     inspect("opening-native-t0", SITE)
+    inspect("opening-execution-small", SITE)
     inspect("master-migration-scale", SITE)
 
 

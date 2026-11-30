@@ -34,11 +34,11 @@ def run(company, actors, plan, stored):
 
         def acquire(target):
             lock(target)
-            timestamps["guard"] = monotonic()
+            timestamps.setdefault("guard", monotonic())
 
         def revalidate(*args, **kwargs):
             result = validate(*args, **kwargs)
-            timestamps["verified"] = monotonic()
+            timestamps.setdefault("verified", monotonic())
             return result
 
         def post(*args, **kwargs):
@@ -47,7 +47,13 @@ def run(company, actors, plan, stored):
             timestamps["native_and_audit"] = monotonic() - started
             return result
 
+        def record_commit(db):
+            timestamps["commit"] = monotonic()
+            current_commit(db)
+
+        current_commit = execution.kernel._commit
         with (
+            patch.object(execution.kernel, "_commit", record_commit),
             patch.object(signoff, "lock_stock_writes", acquire),
             patch.object(signoff, "validate_execution_in_transaction", revalidate),
             patch.object(execution, "_stage_quantity", post),
@@ -61,7 +67,7 @@ def run(company, actors, plan, stored):
                   f"buckets={len(allocation['buckets'])}, documents=1, rows={len(allocation['lines'])}, "
                   f"revalidation={timestamps['verified']-timestamps['guard']:.2f}s, "
                   f"post_and_reconcile={timestamps['native_and_audit']:.2f}s, "
-                  f"guard={end-timestamps['guard']:.2f}s, total={end-started:.2f}s", flush=True)
+                  f"guard_to_commit={timestamps['commit']-timestamps['guard']:.2f}s, total={end-started:.2f}s", flush=True)
         return result
 
     started = monotonic()
@@ -127,3 +133,128 @@ def run(company, actors, plan, stored):
         print(f"V1-17B scale: buckets={len(data['buckets'])}, positive={len(observed)}, rows={rows}, "
               f"groups={len(groups)}, mappings_created={len(progress.created)}, "
               f"elapsed={monotonic()-started:.2f}s. Per-bucket quantities and durable facts verified.", flush=True)
+
+
+def small(company, actors, plan, stored):
+    from haxpower_v1.inventory.read.query import Page
+    from haxpower_v1.inventory.read.service import inventory_data
+
+    data = stored["evidence"]
+    large_key, = [key for key, row in data["buckets"].items() if row["total"] == "110001"]
+    first, = [identity for identity, group in data["groups"].items() if large_key in group["buckets"]]
+    unit, = [unit for unit in data["groups"][first]["units"] if large_key in unit["buckets"]]
+    require({"Discovery", "Another opening lot", None} <= {
+        data["buckets"][key]["batch"].get("batchNo") for key in unit["buckets"]
+    }, "same Item and leaf were split by batch")
+    _as(actors, "executor")
+    request = _id()
+    args = company, plan["id"], plan["digest"]
+    before = _stock_snapshot()
+    post_opening = execution.receipt.post_opening
+
+    def premature_commit(posting, permit):
+        post_opening(posting, permit)
+        frappe.db.commit()
+        raise AssertionError("unreachable commit guard")
+
+    from frappe.model.document import Document
+    from haxpower_v1.adapters.erpnext import batch as native_batch
+    from haxpower_v1.inventory.operations.dto import StockError
+
+    def after(obj, method, applies):
+        original = getattr(obj, method)
+
+        def call(*args, **kwargs):
+            result = original(*args, **kwargs)
+            if applies(*args, **kwargs):
+                raise RuntimeError(f"synthetic failure after {method}")
+            return result
+
+        return patch.object(obj, method, call)
+
+    def opening_voucher(doc, *args, **kwargs):
+        return doc.doctype == "Stock Entry" and doc.is_opening == "Yes"
+
+    def add_financial_record(doctype):
+        def post(posting, permit):
+            result = post_opening(posting, permit)
+            # An actual transaction-local record injected after submit on the disposable site.
+            frappe.db.sql(f"INSERT INTO `tab{doctype}` (name) VALUES (%s)", (_id(),))
+            return result
+
+        return post
+
+    original_post = execution.receipt._post
+
+    def nonzero_rate(posting, **kwargs):
+        return original_post(posting, **dict(kwargs, rate=Decimal(1)))
+
+    def background_callback(posting, permit):
+        post_opening(posting, permit)
+        frappe.enqueue("frappe.ping")
+        raise AssertionError("unreachable enqueue guard")
+
+    cases = (
+        (after(native_batch, "create_mapping", lambda *args, **kwargs: True), "OPENING_EXECUTION_FAILED"),
+        (after(Document, "insert", opening_voucher), "OPENING_EXECUTION_FAILED"),
+        (after(Document, "submit", opening_voucher), "OPENING_EXECUTION_FAILED"),
+        (patch.object(execution.receipt, "_verify_posting", side_effect=StockError("TEST_NATIVE_RECONCILIATION")),
+         "TEST_NATIVE_RECONCILIATION"),
+        (after(execution.stock, "insert", lambda doctype, **kwargs: doctype == execution.stock.LINK),
+         "OPENING_EXECUTION_FAILED"),
+        (after(execution.versions, "advance", lambda *args, **kwargs: True), "OPENING_EXECUTION_FAILED"),
+        (after(execution.store, "seal", lambda *args, **kwargs: kwargs.get("kind") == execution.GROUP),
+         "OPENING_EXECUTION_FAILED"),
+        (after(signoff, "_update", lambda *args, **kwargs: "first_group" in kwargs), "OPENING_EXECUTION_FAILED"),
+        (patch.object(execution.receipt, "post_opening", premature_commit), "STOCK_ADAPTER_SIDE_EFFECT"),
+        (patch.object(execution.receipt, "post_opening", background_callback), "STOCK_ADAPTER_SIDE_EFFECT"),
+        (patch.object(execution.receipt, "_post", nonzero_rate), "OPENING_NATIVE_VALUATION_OR_TIME"),
+        *((patch.object(execution.receipt, "post_opening", add_financial_record(doctype)),
+           "OPENING_NATIVE_FINANCIAL_NOT_ALLOWED") for doctype in ("GL Entry", "Payment Ledger Entry")),
+    )
+    for inject, reason in cases:
+        with inject:
+            denied(f.Error, lambda: execution.execute_group(*args, first, request), reason)
+        require(_stock_snapshot() == before, f"{reason} left native or domain stock facts")
+        with connection(read_committed=True):
+            require(not signoff._control(company).first_group, "failed group initialized Company")
+
+    frappe.set_user("Administrator")
+    frappe.db.set_value("Company", company, "enable_perpetual_inventory", 1)
+    frappe.db.commit()
+    try:
+        _as(actors, "executor")
+        denied(f.Error, lambda: execution.execute_group(*args, first, request),
+               "OPENING_CONFIG_")
+    finally:
+        frappe.set_user("Administrator")
+        frappe.db.set_value("Company", company, "enable_perpetual_inventory", 0)
+        frappe.db.commit()
+
+    _as(actors, "executor")
+    result = execution.execute_group(*args, first, request)
+    remaining = sorted(set(data["groups"]) - {first})
+    require(remaining, "mixed case needs a continuation group")
+    denied(f.Error, lambda: execution.execute_group(*args, remaining[0], request),
+           "OPENING_EXECUTION_REQUEST_CONFLICT")
+    for other in remaining:
+        result = execution.execute_group(*args, other, _id())
+    require(result["status"] == execution.COMPLETE, str(result))
+    with connection(read_committed=True):
+        progress = execution.verified_progress(signoff._control(company), stored)
+        exact = progress.receipts[first]
+        relevant = [row for row in exact["lines"] if row["bucket"] == large_key]
+        require([row["quantity"] for row in relevant] in (["60000", "50001"], ["50001", "60000"]),
+                "legal large bucket was merged or truncated")
+        facts = Facts(company)
+        moves = facts.movements
+        require(len(moves) == sum(len(group["lines"]) for group in data["groups"].values())
+                and {row.action for row in moves} == {execution.ACTION}, "native ledger evidence is incomplete")
+        no_batch = [row for row in moves if row.bucket.batch_kind == "NO_BATCH"]
+        require(no_batch and all(row.bucket.batch_id is None and facts.batch(row.bucket.batch_id) is None
+                                 for row in no_batch), "no-batch domain identity leaked native mappings")
+    _as(actors, "inventory")
+    page, _ = inventory_data("ledger", {"company": company, "action": execution.ACTION}, Page.parse(page_size=100))
+    require(page["total"] == len(moves), "employee ledger did not project Opening Inventory")
+    print("Opening mixed: 110001 large bucket, two real batches plus NO_BATCH, 13 rollback and side-effect "
+          "probes passed, same-T0 continuation and employee ledger verified.", flush=True)

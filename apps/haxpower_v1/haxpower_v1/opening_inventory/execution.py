@@ -50,6 +50,7 @@ class Permit:
     voucher: str
     posting_at: object
     command: Command
+    posting: object = None
     entry: object = None
 
 
@@ -75,7 +76,8 @@ def _isolate(company):
 def require_permit(permit, plan):
     if not (
         _permit.get() is permit and permit.database is frappe.local.db and permit.actor == frappe.session.user
-        and permit.company == plan.command.company and permit.command is plan.command and permit.entry is None
+        and permit.company == plan.command.company and permit.command is plan.command
+        and permit.posting is plan and permit.entry is None
     ):
         policy.deny()
 
@@ -268,7 +270,7 @@ def verified_progress(control, plan):
     return Progress(receipts)
 
 
-def _stage_quantity(db, plan, group, request_id, actor, signature):
+def _stage_quantity(db, plan, group, request_id, actor):
     company, data = plan["company"], plan["evidence"]
     document = _document_id(plan["id"], group)
     lines = list(_lines(plan, group))
@@ -288,6 +290,10 @@ def _stage_quantity(db, plan, group, request_id, actor, signature):
         for key in sorted({line.target for line in command.lines})
     }
     before_versions = versions.verify()
+    stock.insert(stock.DOCUMENT, name=document, company=company, document_type=ACTION,
+                 document_number=f"Opening-{document}", status="Draft", revision=1, reason=command.reason)
+    request, key_digest = kernel._request_identity(command, actor, action)
+    kernel._reserve_request(command, action, actor, request, key_digest, kernel.payload_digest(command, actor, ACTION))
     before_bins = _bins(company)
     financial = _financial()
     scoped = {(line.sku_id, line.batch_kind, line.batch_no) for line in command.lines}
@@ -298,7 +304,8 @@ def _stage_quantity(db, plan, group, request_id, actor, signature):
         sku = skus[line.sku_id]
 
         def authorize(candidate):
-            if candidate is not sku or (line.sku_id, line.batch_kind, line.batch_no) not in scoped:
+            if (frappe.local.db is not db or candidate is not sku
+                    or (line.sku_id, line.batch_kind, line.batch_no) not in scoped):
                 policy.deny()
 
         had_batches = frappe.db.get_value("Item", sku.native_item, "has_batch_no", for_update=True)
@@ -328,6 +335,7 @@ def _stage_quantity(db, plan, group, request_id, actor, signature):
                         review.count_time(data["t0"]).replace(tzinfo=None), bound_command)
         posting = kernel.Plan(bound_command, {}, sum_demands(company, bound, location_field="target"),
                               locations, skus, permit)
+        permit.posting = posting
         token = _permit.set(permit)
         try:
             links = action.apply(posting)
@@ -335,17 +343,9 @@ def _stage_quantity(db, plan, group, request_id, actor, signature):
         finally:
             _permit.reset(token)
         f.require(_financial() == financial, "OPENING_NATIVE_FINANCIAL_NOT_ALLOWED")
-    # A signature can expire while the guarded native submit is in progress.
-    control = signoff._control(company)
-    valid, code = signoff._current_signature(company, control, plan, digest(plan), signoff._now())
-    f.require(valid and control.signature == signature, code or DAMAGE)
-    stock.insert(stock.DOCUMENT, name=document, company=company, document_type=ACTION,
-                 document_number=f"Opening-{document}", status="Draft", revision=1, reason=command.reason)
     for line in bound:
         persisted = replace(line, batch_id=None) if line.batch_kind == BatchKind.NO_BATCH else line
         kernel._insert_line(document, persisted, action)
-    request, key_digest = kernel._request_identity(command, actor, action)
-    kernel._reserve_request(command, action, actor, request, key_digest, kernel.payload_digest(command, actor, ACTION))
     header, _ = kernel._lock_document(company, document, ACTION)
     result = kernel._record(header, action, (posting, links, before_versions, None), request, actor, actor)
     movements = {(row.line, row.bucket): row for row in Facts(company).movements if row.operation == result.operation_id}
@@ -424,15 +424,20 @@ def _stage(db, company, identity, checksum, group, request, *, recover, acknowle
                       created=[], bins=[], lines=[])
         if group != ZERO:
             try:
-                fields = _stage_quantity(db, plan, group, request, actor, control.signature)
+                fields = _stage_quantity(db, plan, group, request, actor)
             except frappe.PermissionError as error:
                 raise f.Error("OPENING_NATIVE_PERMISSION_DENIED") from error
+        # Time can expire even while the locked transaction is progressing.
+        at = signoff._now()
+        signoff._authorize(policy.Operation.OPENING_EXECUTE, company)
+        valid, code = signoff._current_signature(company, control, plan, checksum, at)
+        f.require(valid, code)
         size = len(progress.receipts) + 1
         state = COMPLETE if size == max(1, len(plan["evidence"]["groups"])) else EXECUTING
         entry = dict(
             id=_group_id(identity, group), company=company, kind=GROUP, actor=actor, plan=identity,
             digest=checksum, group=group, signature=control.signature, t0=plan["evidence"]["t0"],
-            at=signoff._stamp(signoff._now()), status=state, sequence=size,
+            at=signoff._stamp(at), status=state, sequence=size,
             baseline_timing=progress.baseline_timing, **fields,
         )
         store.seal(signoff.DECISION, entry["id"], entry, kind=GROUP, subject=signoff._subject(company),

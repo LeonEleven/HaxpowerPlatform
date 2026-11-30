@@ -35,7 +35,7 @@ cd /bench/work/frappe-bench/sites
 
 T0 使用 UTC+8 整秒，原生 SLE `posting_datetime` 按数据库微秒精度读取。原始合法基线中存在流水时，T0 必须严格晚于该基线最后时点。具备 Opening T0 Approve 和 Company ALL 的人员可用 `diagnose_t0(company, references, t0=...)` 读取经验证的时间、最早候选及原有历史摘要。诊断为只读。实际签核及写入仍需重验冻结、实物和停动证明。首组后同一 T0 流水须由成功组证据逐笔证明。
 
-新计划采用 `native-item-warehouse-bounded-v2`。同一原生 Item 和叶 Warehouse 的所有正数实盘行，包括不同 Batch、NO_BATCH 及同桶多行，绑定一个不可拆分冲突单元。按原生身份和仓库稳定排序，打包到封存的组和单据，保留原始行以及精确桶合计。每组一张 Stock Entry。安全执行边界同时适用于旧计划，超界的旧组在首组前失败。历史组、摘要和原签核保持原样。旧计划的 T0 不满足前提时，使用既有撤销、重新批准、重新生成及专项签核流程。 [架构决策](ARCHITECTURE-DECISION-RECORD.md#v1-17b-原生期初记账约束2026-11-30)
+新计划采用 `native-item-warehouse-bounded-v2`。同一原生 Item 和叶 Warehouse 的所有正数实盘行，包括不同 Batch、NO_BATCH 及同桶多行，绑定一个不可拆分冲突单元。按原生身份和仓库稳定排序，打包到封存的组和单据，保留原始行以及精确桶合计。每组一张 Stock Entry，当前合成执行上限为 100 条原始正数行。安全执行边界同时适用于旧计划，超界的旧组在首组前失败。历史组、摘要和原签核保持原样。旧计划的 T0 不满足前提时，使用既有撤销、重新批准、重新生成及专项签核流程。 [架构决策](ARCHITECTURE-DECISION-RECORD.md#v1-17b-原生期初记账约束2026-11-30)
 
 ## 执行、回执与续签
 
@@ -50,5 +50,7 @@ T0 使用 UTC+8 整秒，原生 SLE `posting_datetime` 按数据库微秒精度�
 ## 当前验证
 
 合成在途场景以正常专项流程拒绝等于原生发出时间的 T0。具权主体批准严格晚于既有基线的新 T0 并独立签核后，实际执行新增源库位 3 件，原始在途保持 5 件，合计为 8。Facts 和库存版本可读取该入账，原始业务历史未变。组回执通过同键及新键重放。 [原生 T0 探针](../dev/v1/container/opening_native_t0_probe.py) · [规模执行探针](../dev/v1/container/opening_execution_probe.py)
+
+本机独立合成站另完成 29 桶场景，其中 2 桶明确实盘零。真实单据保留 60,000 与 50,001 两行并正确归入同一桶。共享同一 Item 和叶 Warehouse 的两个批次与 NO_BATCH 归入同一单据。提前 COMMIT 与永续库存配置漂移已拒绝，同 T0 的后续组、请求冲突和员工流水过滤通过。该次从准备至执行用时 344.47 秒。 [混合批次及原子性探针](../dev/v1/container/opening_execution_probe.py)
 
 V1-17C 须独立核对公司全部组回执、精确实物桶、明确零、原始在途及所有实际原生数量。生产配置、实际 T0、员工数量 HTTP、放行及 A01–A19、G01–G12 继续各自验收。 [V1-17 规划](V1-17-REQUIREMENTS.md) · [发布验收](V1-ACCEPTANCE-CHECKLIST.md)

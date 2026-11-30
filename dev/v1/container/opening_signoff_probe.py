@@ -142,10 +142,10 @@ def _round_trip(company, plan):
         return stored, checksum
 
 
-def run(site, company, actors, verified, *, scale=False):
+def run(site, company, actors, verified, *, scale=False, execute_small=False):
     """Use the production V1-16C workflow's sealed data and real test users."""
     started = monotonic()
-    t0 = _now() + (timedelta(seconds=-1) if scale else timedelta(minutes=20))
+    t0 = _now() + (timedelta(seconds=-1) if scale or execute_small else timedelta(minutes=20))
     _configure(t0)
     _users(company, actors)
     if not scale:
@@ -201,7 +201,7 @@ def run(site, company, actors, verified, *, scale=False):
         raise ValueError(f"Opening plan blocked by {error}, dimensions={checks}") from error
     planning = monotonic() - elapsed
     lock_window = monotonic() - acquired[0]
-    require(plan["t0"] == ("REACHED" if scale else "FUTURE"), "wrong T0 readiness")
+    require(plan["t0"] == ("REACHED" if scale or execute_small else "FUTURE"), "wrong T0 readiness")
     stored, checksum = _round_trip(company, plan)
     require(checksum == plan["digest"], "plan digest did not round-trip")
     require(signoff.create_plan(company, request, approved["id"]) == plan, "plan replay changed")
@@ -222,6 +222,11 @@ def run(site, company, actors, verified, *, scale=False):
         company, _id(), plan["id"], plan["digest"], NOTE,
     )
     require(receipt["method"] == "INDEPENDENT", "normal signoff did not record independent actor")
+    if execute_small:
+        from opening_execution_probe import small
+
+        small(company, actors, plan, stored)
+        return
     if scale:
         require(_stock_snapshot() == before, "scaled signoff altered quantity or business facts")
         _report(plan, stored, started, planning, lock_window, scale=True)
