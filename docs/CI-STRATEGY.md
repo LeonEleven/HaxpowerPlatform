@@ -117,7 +117,7 @@ GitHub 语义参考：[PR 事件与 merge SHA](https://docs.github.com/en/action
 ## 本地验证记录（2026-12-01）
 
 - 首次全仓文档扫描为 48 份，0 问题；无历史引用修复需求，精确例外表为空。当前字段仅核对明确登记项，历史 SHA 和版本保持不变。
-- 新治理自动化 38 项在普通及 `python3 -O` 下通过；既有 dev/v1 22 项在普通及 -O 下通过。compileall、Shell 语法、diff 空白检查通过。
+- 新治理自动化 39 项在普通及 `python3 -O` 下通过；既有 dev/v1 22 项在普通及 -O 下通过。compileall、Shell 语法、diff 空白检查通过。
 - 官方 actionlint 1.7.12 检查三份工作流语法、表达式及 reusable 依赖通过。下载归档 SHA-256 为 `8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8`，已与官方 release checksum 核对；工具仅放在 /tmp，未进入仓库。
 - 本地专用项目 `haxpower-v1-ci-202612010901-1` 的 Compose preflight 成功，Docker 29.9.3 / Compose 5.7.0。随后拉取公共镜像时，Docker Desktop 凭据助手报 WSL `UtilAcceptVsock ... accept4 failed 110` / `error getting credentials`，完整集成未执行。退出 trap 已完成归属核验和该项目资源清理。未修改 Docker/系统认证设置；不把此失败记为完整测试成功。真实完整测试以本 Draft PR 的 Actions 证据为准。
 

@@ -149,12 +149,12 @@ def links(lines):
 
 def validate_target(root, source, target, known_anchors):
     target = html.unescape(target)
-    colon_line = re.fullmatch(r"([^:#?]+\.[a-zA-Z0-9]+):([1-9][0-9]*)", target)
+    colon_line = re.fullmatch(r"([^:#?]+\.[a-zA-Z0-9]+):([0-9]+)", target)
     parsed = urlsplit(colon_line[1] if colon_line else target)
     if parsed.scheme or parsed.netloc:
         return None  # External URLs are not fetched.
     path = unquote(parsed.path)
-    line_suffix = re.search(r":([1-9][0-9]*)$", path)
+    line_suffix = re.search(r":([0-9]+)$", path)
     line_number = int(colon_line[2]) if colon_line else (int(line_suffix[1]) if line_suffix else None)
     if line_suffix:
         path = path[:line_suffix.start()]
@@ -169,14 +169,18 @@ def validate_target(root, source, target, known_anchors):
     if not resolved.exists():
         return "missing relative path"
     fragment = unquote(parsed.fragment)
-    line_fragment = re.fullmatch(r"L([1-9][0-9]*)(?:-L?([1-9][0-9]*))?", fragment)
+    line_fragment = re.fullmatch(r"L([0-9]+)(?:-L?([0-9]+))?", fragment)
     if line_fragment:
         start = int(line_fragment[1])
         end = int(line_fragment[2] or start)
+        if min(start, end) < 1:
+            return "line numbers must be positive"
         if start > end:
             return "reversed line range"
         line_number = end
-    if line_number:
+    if line_number is not None:
+        if line_number < 1:
+            return "line numbers must be positive"
         if not resolved.is_file():
             return "line reference targets a directory"
         try:

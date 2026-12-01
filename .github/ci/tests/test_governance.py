@@ -328,6 +328,12 @@ class Docs(unittest.TestCase):
         self.assertEqual(len(issues),5)
         self.assertIn('missing Markdown anchor',{e['error'] for e in issues})
 
+    def test_zero_line_numbers_rejected(self):
+        self.write("README.md", "[zero](a.py#L0)\n[zero](a.py:0)\n")
+        self.write("a.py", "value = 1\n")
+        issues = scan(self.root, ["README.md"])
+        self.assertEqual([issue["error"] for issue in issues], ["line numbers must be positive"] * 2)
+
     def test_fences_examples_comments_external_and_inline_code(self):
         self.write('README.md','# A\n```md\n[example](missing.md)\n```\n`[example](missing.md)`\n<!--\n[example](missing.md)\n-->\n[external](https://invalid.example/a)\n')
         self.assertEqual(scan(self.root,['README.md']),[])
