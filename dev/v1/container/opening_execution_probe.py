@@ -23,6 +23,14 @@ def run(company, actors, plan, stored):
     require(len(groups) > 2 and len(data["buckets"]) == 1000, "unexpected scale grouping")
     _as(actors, "executor")
     args = company, plan["id"], plan["digest"]
+    from opening_reconciliation_probe import closed, prepare_restore, reconciler
+    from haxpower_v1.opening_inventory.reconciliation import reconcile
+
+    reconciler(company, actors)
+    diagnostic = reconcile(*args, _id())
+    require(diagnostic["status"] == "BLOCKED" and diagnostic["state"] == "SIGNED",
+            "an incomplete reconciliation changed execution state")
+    _as(actors, "executor")
     before = _stock_snapshot()
     commit = execution.kernel._commit
     realized = []
@@ -176,9 +184,12 @@ def run(company, actors, plan, stored):
         print(f"V1-17B scale: buckets={len(data['buckets'])}, positive={len(observed)}, rows={rows}, "
               f"groups={len(groups)}, mappings_created={len(progress.created)}, "
               f"elapsed={monotonic()-started:.2f}s. Per-bucket quantities and durable facts verified.", flush=True)
+    fixture = closed(company, actors, plan, count=1000, zeros=44)
+    print(f"V1-17C scale execution and reconciliation: {monotonic()-started:.2f}s", flush=True)
+    return prepare_restore(fixture, movement_count=rows)
 
 
-def small(company, actors, plan, stored):
+def small(company, actors, plan, stored, *, partial=False):
     from haxpower_v1.inventory.read.query import Page
     from haxpower_v1.inventory.read.service import inventory_data
 
@@ -192,6 +203,12 @@ def small(company, actors, plan, stored):
     _as(actors, "executor")
     request = _id()
     args = company, plan["id"], plan["digest"]
+    remaining = sorted(set(data["groups"]) - {first})
+    require(remaining, "mixed case needs a continuation group")
+    if partial:
+        result = execution.execute_group(*args, first, request)
+        return dict(company=company, actors=actors, plan=plan, first=first, request=request, receipt=result,
+                    remaining=remaining, buckets=len(data["buckets"]))
     before = _stock_snapshot()
     post_opening = execution.receipt.post_opening
 
@@ -276,8 +293,21 @@ def small(company, actors, plan, stored):
 
     _as(actors, "executor")
     result = execution.execute_group(*args, first, request)
-    remaining = sorted(set(data["groups"]) - {first})
-    require(remaining, "mixed case needs a continuation group")
+    from opening_reconciliation_probe import reconciler
+    from opening_recovery_probe import abandon
+    from haxpower_v1.opening_inventory.reconciliation import reconcile
+
+    suspended = _id()
+    abandon((*args, remaining[0]), suspended, "before_stock_transaction")
+    reconciler(company, actors)
+    diagnostics = reconcile(*args, _id())
+    require(diagnostics["state"] == "EXECUTING" and diagnostics["status"] == "BLOCKED"
+            and diagnostics["summary"]["unresolved_attempts"] == 1
+            and diagnostics["checks"]["execution_attempts"]["code"] == "OPENING_COMMIT_RECOVERY_REQUIRED",
+            f"pending attempt did not block reconciliation: {diagnostics['checks']}")
+    _as(actors, "executor")
+    settled = execution.recover_group(*args, remaining[0], suspended)
+    require(settled["attempts"][-1]["status"] == "ROLLED_BACK", "operator did not resolve the abandoned attempt")
     denied(f.Error, lambda: execution.execute_group(*args, remaining[0], request),
            "OPENING_EXECUTION_REQUEST_CONFLICT")
     denied(f.Error, lambda: execution.recover_group(*args, remaining[0], request),
@@ -301,5 +331,23 @@ def small(company, actors, plan, stored):
     _as(actors, "inventory")
     page, _ = inventory_data("ledger", {"company": company, "action": execution.ACTION}, Page.parse(page_size=100))
     require(page["total"] == len(moves), "employee ledger did not project Opening Inventory")
+    from opening_reconciliation_probe import closed, query_opening
+
+    query_opening(company, data, len(moves))
+    closed(company, actors, plan, count=len(data["buckets"]), zeros=2, full=True)
     print("Opening mixed: 110001 large bucket, two real batches plus NO_BATCH, 13 rollback and side-effect "
           "probes passed, same-T0 continuation and employee ledger verified.", flush=True)
+
+
+def resume_upgraded(fixture):
+    from opening_reconciliation_probe import closed
+
+    company, actors, plan = (fixture[key] for key in ("company", "actors", "plan"))
+    args = company, plan["id"], plan["digest"]
+    _as(actors, "executor")
+    prior = execution.recover_group(*args, fixture["first"], fixture["request"])
+    require(prior["receipt"] == fixture["receipt"], "upgrade changed the first successful group")
+    for group in fixture["remaining"]:
+        result = execution.execute_group(*args, group, _id())
+    require(result["status"] == execution.COMPLETE, "upgrade did not safely resume the original plan")
+    closed(company, actors, plan, count=fixture["buckets"], zeros=2)

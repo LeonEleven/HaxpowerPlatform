@@ -9,10 +9,21 @@ permissions:
 
 jobs:
   isolated-install-and-migrate:
+    name: ${{ matrix.check_name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - check_name: isolated-install-and-migrate
+            suite: integration-regression
+            namespace: '1'
+          - check_name: opening-scale-and-restore
+            suite: opening-scale
+            namespace: '2'
     env:
-      HP_V1_PROJECT: haxpower-v1-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      HP_V1_PROJECT: haxpower-v1-ci-${{ github.run_id }}${{ matrix.namespace }}-${{ github.run_attempt }}
     defaults:
       run:
         shell: bash
@@ -43,14 +54,18 @@ jobs:
             python3 dev/v1/v1.py preflight
           } 2>&1 | tee "$RUNNER_TEMP/hp-v1-evidence/preflight.log"
 
-      - name: Test authorized reports, exports, native movements, corrections and recovery
+      - name: Run isolated engineering suite
+        env:
+          V1_SUITE: ${{ matrix.suite }}
         run: |
           {
             python3 dev/v1/v1.py up
             python3 dev/v1/v1.py prepare
-            python3 dev/v1/v1.py integration
-            python3 dev/v1/v1.py start
-            python3 dev/v1/v1.py smoke
+            python3 dev/v1/v1.py "$V1_SUITE"
+            if [[ "$V1_SUITE" == integration-regression ]]; then
+              python3 dev/v1/v1.py start
+              python3 dev/v1/v1.py smoke
+            fi
           } 2>&1 | tee "$RUNNER_TEMP/hp-v1-evidence/integration.log"
 
       - name: Remove resources owned by this run
@@ -62,7 +77,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: v1-engineering-${{ github.run_id }}-${{ github.run_attempt }}
+          name: v1-engineering-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.suite }}
           path: ${{ runner.temp }}/hp-v1-evidence/*.log
           if-no-files-found: error
           retention-days: 14

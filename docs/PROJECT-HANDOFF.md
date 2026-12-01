@@ -8,7 +8,9 @@ PR #34 于 17:13:22（UTC+8）合入 main，交接基线为 `1e88c24b75474facaa9
 
 **2026-11-30（Asia/Shanghai）核对。** 项目负责人于 10:52:07 合并 PR #36，`main` 基线为 `c5266597807eca269d3f732c3a03366ddaad076b`，App 0.20.0。V1-17A 已交付正式配置核查、公司期初准备、不可变执行计划及专项签核。 [PR #36](https://github.com/LeonEleven/HaxpowerPlatform/pull/36) · [最终评审提交 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46335158275) · [专项签核契约](V1-17A-OPENING-SIGNOFF.md)
 
-**V1-17B 在 Draft PR #37 实施。** 架构评审已批准严格 T0 及 Item／叶仓冲突单元，独立合成环境已验证合法在途与新实盘共存的原生入账。第一轮审查 P1-01、P2-01、P2-02 的变更覆盖持久执行尝试、请求与分组恢复结果，以及当前签核失效后的历史恢复。已获批准的 B12 与 B10-07 继续适用。实际切换与放行继续逐项追踪 G01–G12、A01–A19。 [原生验证证据](V1-17B-OPENING-EXECUTION.md) · [V1-17 需求与规划](V1-17-REQUIREMENTS.md) · [验收清单](V1-ACCEPTANCE-CHECKLIST.md)
+2026-12-01（Asia/Shanghai）核对，V1-17B 已完成第二轮 ChatGPT 架构复审并由项目负责人合并 PR #37。最终复审提交为 `178caaa35a135f227def3b728d26807583febfc0`，完整 CI 为 `46417013805`，合并提交为 `525e3e951533aaf234c69d2d15464533bb645d36`，App 为 0.21.0。 [PR #37](https://github.com/LeonEleven/HaxpowerPlatform/pull/37) · [完整 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46417013805)
+
+V1-17C App 0.22.0 第一轮审查基线 `92feaae4be34e22db6dec7376d49471a071ad786` 已通过两项完整工程 CI。第一轮审查要求补充原始收货 Detail、Bundle 与 SLE 精确关联及恢复报告审计。补充范围和验收证据见 Draft PR #38，下一步是 ChatGPT 第二轮架构审查。生产放行与 A01–A19、G01–G12 按发布计划继续验收。V1-17D 须独立授权。 [独立对账契约](V1-17C-OPENING-RECONCILIATION.md) · [Draft PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38) · [第一轮基线 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46550674328)
 
 ## 项目与开发环境
 
@@ -49,7 +51,7 @@ PR #34 于 17:13:22（UTC+8）合入 main，交接基线为 `1e88c24b75474facaa9
 
 旧系统库存及流水曾经由数据库直接修改。正式迁移以冻结并经专项签核的实盘为准，旧账只供参考，旧系统历史以只读方式保留。先准备正式主数据并全面使用新编码（规格 `P000001`，SKU `P000001-001`），旧编码长期可搜索。首次切换优先盲盘。旧状态代码和 `product_no` 的真实批次语义仍须可靠来源确认。旧资料背景及保护边界见历史交接。 [迁移规则](V1-16-PRODUCT-CONFIGURATION-AND-MIGRATION.md) · [旧系统资料背景](PROJECT-HANDOFF-HISTORY.md#旧系统资料与迁移背景)
 
-当前进行 V1-17B 受控入账工程验证。其后为 V1-17C 公司整体对账。V1-17 完成后进入 V1-17D 独立本地持久化演示站，再依原编号开展 V1-18 浏览器登录、主数据和查询，V1-19 库存操作与审批，V1-20 全链路、升级、容量和兼容性回归，V1-21 阿里云部署与恢复，V1-22 上线签核及切换。 [V1-17D 演示站规划](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划) · [任务边界](V1-DEVELOPMENT-BACKLOG.md#查询迁移界面与上线)
+V1-17B 受控入账已合入，当前交付 V1-17C 公司整体对账。V1-17 完成后进入 V1-17D 独立本地持久化演示站，再依原编号开展 V1-18 浏览器登录、主数据和查询，V1-19 库存操作与审批，V1-20 全链路、升级、容量和兼容性回归，V1-21 阿里云部署与恢复，V1-22 上线签核及切换。 [V1-17D 演示站规划](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划) · [任务边界](V1-DEVELOPMENT-BACKLOG.md#查询迁移界面与上线)
 
 ## 生产风险与发布验收
 

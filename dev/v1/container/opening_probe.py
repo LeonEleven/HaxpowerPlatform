@@ -226,7 +226,7 @@ def _count_rows(rows):
     return values
 
 
-def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only=False, execute_small=False):
+def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only=False, execute_small=False, partial=False):
     _ensure_native_units()
     tag = _id()[:8]
     tables = demo.sources(size=1000 if scale else 24, anomalies=not scale)
@@ -350,7 +350,7 @@ def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only
         if with_signoff:
             from opening_signoff_probe import run as signoff
 
-            first_plan = signoff(site, company, actors, verified, scale=scale, execute_small=execute_small)
+            first_plan = signoff(site, company, actors, verified, scale=scale, execute_small=execute_small, partial=partial)
             _as(actors, "freezer")
         if not scale and not preparation_only and not execute_small:
             require(any(row["result"]["actual"] == "200000" for row in groups.values()),
@@ -381,6 +381,8 @@ def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only
               f"zero buckets={zero}, preparation={counting_started - started:.2f}s, "
               f"end-to-end={monotonic() - started:.2f}s. {outcome}", flush=True)
     frappe.set_user("Administrator")
+    if (scale or partial) and with_signoff:
+        return first_plan
 
 
 def _negative_checks(task, frozen, approved, actors, company, locations, before):
@@ -471,6 +473,9 @@ def recovered():
                 require(result["status"] == "REVIEW_REQUIRED", "legacy manifest unexpectedly eligible")
                 continue
             found += 1
+            if result["status"] == "DEPENDENCIES_CHANGED":
+                require(_verify_executed_freeze(evidence), "restored freeze has unrecognized dependency changes")
+                continue
             require(result["status"] == "VALID" and result["digest"] == digest(evidence)
                     and result["manifest"]["files"] == evidence["files"]
                     and "uploads" not in result["manifest"]
@@ -479,3 +484,27 @@ def recovered():
         require(found, "no frozen opening manifest on recovered site")
     frappe.set_user("Administrator")
     print(f"V1-16C restore verified {found} intact frozen manifests with private source and count evidence.")
+
+
+def _verify_executed_freeze(evidence):
+    from haxpower_v1.inventory.guard import lock_stock_writes
+    from haxpower_v1.inventory.operations.transaction import connection
+    from haxpower_v1.opening_inventory import execution, signoff
+    from haxpower_v1.opening_inventory.targets import FREEZE
+
+    company, task, version = (evidence[key] for key in ("company", "task", "id"))
+    reference = dict(task=task, version=version, digest=digest(evidence))
+    with connection(read_committed=True):
+        lock_stock_writes(company)
+        control = signoff._control(company)
+        if not control or not control.first_group:
+            return False
+        plan, _ = signoff._sealed(signoff.PLAN, control.active_plan, company)
+        if reference not in plan["evidence"]["references"]:
+            return False
+        header = store.record(store.TASK, task, lock=True)
+        grants = service._access(evidence, FREEZE, raw=True, locked=True)
+        require(signoff.OP.PRODUCT_READ not in grants, "restored freezer unexpectedly gained product access")
+        progress = execution.verified_progress(control, plan)
+        status, actual = service._frozen_in_transaction(task, version, header, execution=progress)
+        return status == "VALID" and actual == evidence

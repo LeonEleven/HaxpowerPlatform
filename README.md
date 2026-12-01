@@ -1,6 +1,6 @@
 # HaxpowerPlatform
 
-HaxpowerPlatform 是面向船舶配件企业的库存管理平台。正式 V1 使用 ERPNext v16 和独立的 `haxpower_v1` Frappe App。V1-16A/B/C 已完成从主数据迁移到实盘冻结的合成演练。V1-17A 已合入 main，App 基线为 0.20.0。原 Draft PR #37 验证 V1-17B 受控期初执行，候选版本为 0.21.0。V1-17C 公司对账、V1-17D 演示站及生产切换各有独立验收。正式员工库存数量 HTTP 写入保持关闭。 [当前交接](docs/PROJECT-HANDOFF.md) · [V1-17 需求与规划](docs/V1-17-REQUIREMENTS.md) · [V1-17A 专项签核](docs/V1-17A-OPENING-SIGNOFF.md)
+HaxpowerPlatform 是面向船舶配件企业的库存管理平台。正式 V1 使用 ERPNext v16 和独立的 `haxpower_v1` Frappe App。V1-16A/B/C 已完成从主数据迁移到实盘冻结的合成演练。V1-17A/B 已合入 main，App 基线为 0.21.0。V1-17C 的 0.22.0 新增独立公司逐桶对账，待架构审查。V1-17D 演示站及生产切换各有独立验收。正式员工库存数量 HTTP 写入保持关闭。 [当前交接](docs/PROJECT-HANDOFF.md) · [V1-17 需求与规划](docs/V1-17-REQUIREMENTS.md) · [V1-17A 专项签核](docs/V1-17A-OPENING-SIGNOFF.md)
 
 ## 项目目标
 
@@ -50,3 +50,5 @@ ERPNext 负责原生库存数量账，Haxpower App 提供受控业务流程及�
 - 未来接入 AI/OCR 时，识别结果先生成草稿，经人工确认后才能形成正式业务单据。
 
 V1-17B 的严格 T0、分组和合成环境执行证据见 [受控期初执行](docs/V1-17B-OPENING-EXECUTION.md)。
+
+V1-17C 独立对账、权限和恢复见 [公司对账契约](docs/V1-17C-OPENING-RECONCILIATION.md)。

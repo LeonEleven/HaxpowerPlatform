@@ -142,7 +142,7 @@ def _round_trip(company, plan):
         return stored, checksum
 
 
-def run(site, company, actors, verified, *, scale=False, execute_small=False):
+def run(site, company, actors, verified, *, scale=False, execute_small=False, partial=False):
     """Use the production V1-16C workflow's sealed data and real test users."""
     started = monotonic()
     t0 = _now() + (timedelta(seconds=-1) if scale or execute_small else timedelta(minutes=20))
@@ -225,15 +225,13 @@ def run(site, company, actors, verified, *, scale=False, execute_small=False):
     if execute_small:
         from opening_execution_probe import small
 
-        small(company, actors, plan, stored)
-        return
+        return small(company, actors, plan, stored, partial=partial)
     if scale:
         require(_stock_snapshot() == before, "scaled signoff altered quantity or business facts")
         _report(plan, stored, started, planning, lock_window, scale=True)
         from opening_execution_probe import run as execute_scale
 
-        execute_scale(company, actors, plan, stored)
-        return
+        return execute_scale(company, actors, plan, stored)
     if plan["groups"]:
         _as(actors, "executor")
         denied(f.Error, lambda: signoff.execution_readiness(company, plan["id"], plan["digest"], group),
@@ -452,6 +450,10 @@ def multi(site):
             held_since=t0.isoformat(), confirmations={},
         ), "OPENING_INITIALIZATION_ALREADY_STARTED")
         require(_stock_snapshot() == before, "zero completion changed native or domain stock facts")
+        from opening_reconciliation_probe import closed
+        from haxpower_v1.opening_inventory.reconciliation import reconcile
+
+        closed(company, actors, plan, count=0, zeros=0, physical=0)
         from haxpower_v1.warehouse import service as warehouse
         frappe.set_user("Administrator")
         parent = frappe.db.get_value("HP V1 Warehouse", {"company": company, "kind": "Physical"}, "name")
@@ -461,6 +463,10 @@ def multi(site):
         changed = signoff.readiness(company, approved)["dimensions"]
         require(changed["coverage"]["code"] == "OPENING_COMPANY_LOCATION_COVERAGE"
                 and not changed["signoff"]["effective"], "new physical leaf left signoff effective")
+        _as(actors, "reconciler")
+        report = reconcile(company, plan["id"], plan["digest"], _id())
+        require(report["state"] == "RECONCILIATION_BLOCKED" and report["summary"]["missing_locations"] == 1,
+                "an uncovered empty leaf did not block company reconciliation")
         _as(actors, "authority")
         current = ordinary.get_settings()
         ordinary.configure(setting.inventory_approval_enabled, current.revision, NOTE)
@@ -655,6 +661,9 @@ def verify_handoff(company, locations, first, actors, *verified):
     require(empty["status"] == execution.COMPLETE and empty["document"] is None,
             "transit-only initialization produced a native voucher")
     require(_stock_snapshot() == before, "transit signoff or zero initialization altered quantity facts")
+    from opening_reconciliation_probe import closed
+
+    closed(company, actors, plan, count=0, zeros=0, physical=0, transit=5)
     _as(actors, "freezer")
     print("P1-01 real HANDOFF freezes: invalid line denied in V1-16C, duplicate company ownership blocked, "
           "valid handoffs with and without legacy ID signed; P2-01 sealed transit page verified.", flush=True)

@@ -1,6 +1,6 @@
 # V1-17B 受控原生期初执行
 
-2026-11-30（Asia/Shanghai）核对。实施基线为合并后的 `origin/main`，提交 `c5266597807eca269d3f732c3a03366ddaad076b`。PR #36 的最终评审提交为 `750e2b6d39a7ca28f090d46d514882b2b4a7dd49`，V1 engineering 运行 `46335158275` 通过。原始探针在 App 0.20.0 复现同秒阻断。经 2026-11-30 架构裁决，继续在 Draft PR #37 实施 V1-17B。 [PR #36](https://github.com/LeonEleven/HaxpowerPlatform/pull/36) · [基线 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46335158275) · [版本锁](../dev/v1/versions.lock.json)
+2026-11-30（Asia/Shanghai）核对。实施基线为合并后的 `origin/main`，提交 `c5266597807eca269d3f732c3a03366ddaad076b`。PR #36 的最终评审提交为 `750e2b6d39a7ca28f090d46d514882b2b4a7dd49`，V1 engineering 运行 `46335158275` 通过。原始探针在 App 0.20.0 复现同秒阻断。经 2026-11-30 架构裁决，在 PR #37 实施 V1-17B。 [PR #36](https://github.com/LeonEleven/HaxpowerPlatform/pull/36) · [基线 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46335158275) · [版本锁](../dev/v1/versions.lock.json)
 
 ## 锁定版原生行为
 
@@ -55,7 +55,7 @@ T0 使用 UTC+8 整秒，原生 SLE `posting_datetime` 按数据库微秒精度�
 
 隔离空站安装 0.21.0 通过。另一合成站从 0.20.0 迁移并重复执行，签核、冻结及库存快照一致，其 50 项 Frappe App 集成测试通过。旧签核计划原样审阅，0.21.0 在实际执行事务中拒绝等于原生发出时点的旧 T0。具备 Opening Execute 和 Company ALL 的真实合成员工会话对执行和恢复 RPC 均收到 HTTP 403。
 
-规模探针输出每组的桶数、冲突单元、原生行数、重验及持锁耗时，并核对失败回滚、续签和提交回执。实际耗时及完整 CI 链接保存在 [Draft PR #37 的验收证据](https://github.com/LeonEleven/HaxpowerPlatform/pull/37)。
+规模探针输出每组的桶数、冲突单元、原生行数、重验及持锁耗时，并核对失败回滚、续签和提交回执。实际耗时及完整 CI 链接保存在 [PR #37 的验收证据](https://github.com/LeonEleven/HaxpowerPlatform/pull/37)。
 
 V1-17C 须独立核对公司全部组回执、精确实物桶、明确零、原始在途及所有实际原生数量。生产配置、实际 T0、员工数量 HTTP、放行及 A01–A19、G01–G12 继续各自验收。 [V1-17 规划](V1-17-REQUIREMENTS.md) · [发布验收](V1-ACCEPTANCE-CHECKLIST.md)
 
@@ -67,6 +67,12 @@ V1-17C 须独立核对公司全部组回执、精确实物桶、明确零、原�
 
 `recover_group` 返回 `group_status`、`request_status`、`attempts`、`receipt`、`confirmation`、`recovery_status`、`execution_block` 及 `can_execute`。原请求下的实际提交、另键的已绑定重放、仅绑定但未提交、未找到请求分别显示为 COMMITTED、REPLAY_BOUND、BOUND、NOT_FOUND。已提交组向具权的其他人员提供同一原回执。恢复确认绑定原尝试和实际核实人，历史回滚不会随另一尝试成功而变为 COMMITTED。旧式不明事件仅能确认组结果，历史遗失的尝试或原请求身份按原证据范围保留。
 
-恢复人须有当前 Opening Execute、Company ALL 和隔离站身份。恢复核对原签核、原例外及消费历史。当前签核角色撤销、签核撤销或例外失效作为独立写入阻断显示。原生、签核或尝试证据损坏返回 `OPENING_RECOVERY_UNVERIFIABLE`。已完成状态仍为 `AWAITING_RECONCILIATION`。V1-17C 除全部组回执、原始在途与逐桶证据外，还须独立核对所有尝试均已解决。
+恢复人须有当前 Opening Execute、Company ALL 和隔离站身份。恢复核对原签核、原例外及消费历史。当前签核角色撤销、签核撤销或例外失效作为独立写入阻断显示。原生、签核或尝试证据损坏返回 `OPENING_RECOVERY_UNVERIFIABLE`。V1-17B 执行完成为 `AWAITING_RECONCILIATION`，V1-17C 接续对账并保留历史恢复。V1-17C 除全部组回执、原始在途与逐桶证据外，还须独立核对所有尝试均已解决。
 
 只读配置诊断会检查标准 Material Receipt 类型及其用途和在途标记。实际正数量执行复验此条件。 [执行服务](../apps/haxpower_v1/haxpower_v1/opening_inventory/execution.py) · [进程及事务中断探针](../dev/v1/container/opening_recovery_probe.py)
+
+## 最终合并证据
+
+2026-12-01（Asia/Shanghai）核对，V1-17B 已完成第二轮 ChatGPT 架构复审并由项目负责人合并 PR #37。最终复审提交为 `178caaa35a135f227def3b728d26807583febfc0`，完整 CI 为 `46417013805`，合并提交为 `525e3e951533aaf234c69d2d15464533bb645d36`，App 为 0.21.0。 [PR #37](https://github.com/LeonEleven/HaxpowerPlatform/pull/37) · [完整 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46417013805)
+
+V1-17C 继承原回执和恢复流程。 [独立对账契约](V1-17C-OPENING-RECONCILIATION.md)

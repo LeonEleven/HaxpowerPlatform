@@ -453,4 +453,4 @@ def scale(site):
     from opening_probe import run as opening
 
     dataset = _run(site, _scale)
-    opening(site, dataset=dataset, scale=True, with_signoff=True)
+    return opening(site, dataset=dataset, scale=True, with_signoff=True)

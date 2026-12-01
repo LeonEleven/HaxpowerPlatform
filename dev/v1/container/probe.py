@@ -163,7 +163,8 @@ def main(action, site):
             from opening_native_t0_probe import probe, verify_legacy
 
             if action == "opening-execution-upgrade":
-                verify_legacy(json.load(sys.stdin))
+                completed = verify_legacy(json.load(sys.stdin))
+                print("OPENING_COMPLETED=" + json.dumps(completed), flush=True)
             else:
                 fixture = probe(architecture=action == "opening-native-t0")
                 if fixture:
@@ -172,10 +173,49 @@ def main(action, site):
             from opening_signoff_probe import multi
 
             multi(site)
+        elif action == "opening-scale-seed":
+            require(PROJECT.startswith("haxpower-v1-ci-"), "opening scale seed requires a disposable project")
+            identity_evidence(site)
+            from haxpower_v1.adapters.erpnext.stock_entry import RECEIPT
+            from haxpower_v1.catalog.test_sku import make_item_group
+
+            if not frappe.db.exists("Item Group", {"is_group": 0}):
+                make_item_group("SYNTHETIC-OPENING-SCALE")
+            if not frappe.db.exists("Stock Entry Type", RECEIPT):
+                frappe.get_doc(doctype="Stock Entry Type", purpose=RECEIPT, is_standard=1).insert(set_name=RECEIPT)
+            frappe.db.commit()
         elif action in {"master-migration-review", "master-migration-scale"}:
             from migration_review_probe import run, scale
 
-            (scale if action.endswith("scale") else run)(site)
+            if action.endswith("scale"):
+                fixture = scale(site)
+                print("OPENING_SCALE_REPORT=" + json.dumps(fixture), flush=True)
+            else:
+                run(site)
+        elif action == "opening-reconciliation-upgrade":
+            from opening_reconciliation_probe import closed
+            from opening_probe import _settings
+            from haxpower_v1.adapters.erpnext import item
+
+            fixture = json.load(sys.stdin)
+            frappe.conf[item.SETTINGS] = _settings()
+            closed(fixture["company"], fixture["actors"], fixture["plan"], count=1, zeros=0, physical=3, transit=5)
+        elif action == "opening-partial-upgrade":
+            from opening_probe import run as opening
+
+            partial = opening(site, with_signoff=True, execute_small=True, partial=True)
+            print("OPENING_PARTIAL=" + json.dumps(partial), flush=True)
+        elif action == "opening-reconciliation-resume":
+            from opening_execution_probe import resume_upgraded
+            from opening_probe import _settings
+            from haxpower_v1.adapters.erpnext import item
+
+            frappe.conf[item.SETTINGS] = _settings()
+            resume_upgraded(json.load(sys.stdin))
+        elif action == "opening-reconciliation-restored":
+            from opening_reconciliation_probe import restore_verify
+
+            restore_verify(json.load(sys.stdin))
         elif action in {"master-migration", "master-migration-recovered"}:
             from migration_probe import recovered, run
 

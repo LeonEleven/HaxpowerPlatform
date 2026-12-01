@@ -282,14 +282,15 @@ def verify_legacy(fixture):
         require(_stock_snapshot() == before, "legacy conflict changed stock facts")
         _as(actors, "signer")
         signoff.revoke(company, _id(), identity, checksum, NOTE)
-        verify_architecture(company, actors, fixture["references"], fixture["confirmations"],
-                            datetime.fromisoformat(fixture["t0"]), datetime.fromisoformat(fixture["earlier"]),
-                            fixture["sku"], fixture["first"])
+        completed = verify_architecture(company, actors, fixture["references"], fixture["confirmations"],
+                                        datetime.fromisoformat(fixture["t0"]), datetime.fromisoformat(fixture["earlier"]),
+                                        fixture["sku"], fixture["first"])
         _as(actors, "signer")
         history = signoff.review_plan(company, identity, checksum, category="BUCKETS")
         require(not history["current"] and history["entries"] == page["entries"],
                 "replacement altered frozen history")
     print("V1-17B upgrade: sealed 0.20.0 plan preserved, conflict denied and new signed T0 executed.", flush=True)
+    return completed
 
 
 def verify_architecture(company, actors, references, confirmations, t0, earlier, sku, location):
@@ -405,7 +406,7 @@ def verify_architecture(company, actors, references, confirmations, t0, earlier,
     recover_during_stock_transaction(forbidden, _id(), observer)
 
     request = _id()
-    abandon(forbidden, request, "after_stock_commit")
+    interrupt_commit(forbidden, request, phase="stock", committed=True, recovery_unavailable=True)
     with connection(read_committed=True):
         control = signoff._control(company)
         require(control.state == execution.COMPLETE, "committed attempt did not complete company")
@@ -483,6 +484,17 @@ def verify_architecture(company, actors, references, confirmations, t0, earlier,
     print("V1-17B recovery: registration/stock COMMIT loss, unavailable recovery and failure logging, process exit, "
           "different request/actor, real lock race, revoked signer, disabled recoverer and damaged evidence verified.",
           flush=True)
+    if hasattr(OP, "OPENING_RECONCILE"):
+        from opening_reconciliation_probe import closed, original_receipt_history, recovery_history
+
+        initial_report = closed(company, actors, plan, count=1, zeros=0, physical=3, transit=5)
+        original_receipt_history(company, plan)
+        frappe.set_user("Administrator")
+        frappe.db.set_value("User", observer, "enabled", 1)
+        frappe.db.commit()
+        _as(actors, "reconciler")
+        recovery_history(company, actors, plan, initial_report, historical, observer)
+    return dict(company=company, actors=actors, plan=plan)
 
 
 if __name__ == "__main__":
