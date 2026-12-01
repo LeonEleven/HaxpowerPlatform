@@ -542,12 +542,14 @@ def run(site):
             expect("STOCK_DOCUMENT_ALREADY_EFFECTIVE", lambda: service.submit(
                 replace(command, idempotency_key=uuid4().hex)))
     posted = checked_result(result, draft, before, actor)
-    with connection(read_committed=True):
-        voucher, = frappe.db.get_values(
-            store.LINK, {"operation_id": result.operation_id}, "parent_id", pluck=True, distinct=True,
-        )
-        stock_entry.verify_receipt_history(company, {voucher})
-    print("V1-17C original receipt topology accepts distinct batches and explicit no-batch in one voucher.", flush=True)
+    if hasattr(Operation, "OPENING_RECONCILE"):
+        # This probe also creates real pre-upgrade receipts on older App fixtures.
+        with connection(read_committed=True):
+            voucher, = frappe.db.get_values(
+                store.LINK, {"operation_id": result.operation_id}, "parent_id", pluck=True, distinct=True,
+            )
+            stock_entry.verify_receipt_history(company, {voucher})
+        print("V1-17C original receipt topology accepts distinct batches and explicit no-batch in one voucher.", flush=True)
     verify_guards(payload, actor, command, posted, warehouses)
     compete(site, actor, payload, same_key=False)
     compete(site, actor, payload, same_key=True)
