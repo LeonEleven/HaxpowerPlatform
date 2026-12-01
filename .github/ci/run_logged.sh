@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Run a command with strict pipeline failure propagation and no credential tracing.
+# Strict launcher; the stdlib logger owns cancellation, output and exit status.
 set -euo pipefail
-log_path=$1
-shift
-"$@" 2>&1 | tee "$log_path"
+exec python3 "$(dirname "$0")/log_command.py" "$@"

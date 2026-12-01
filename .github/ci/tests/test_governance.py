@@ -1,6 +1,8 @@
 import copy
+import fcntl
 import json
 import os
+import signal
 from pathlib import Path
 import subprocess
 import sys
@@ -387,6 +389,31 @@ class Shell(unittest.TestCase):
             self.assertNotEqual(result.returncode,0)
             self.assertIn('visible',Path(log).read_text())
             self.assertNotIn('SHOULD_NOT_RUN',Path(log).read_text())
+
+    def test_cancellation_releases_child_operation_lock(self):
+        for ignore_term in (False, True):
+            with self.subTest(ignore_term=ignore_term), tempfile.TemporaryDirectory() as directory:
+                lock = str(Path(directory) / "operation.lock")
+                code = ("import fcntl, signal, sys, time; "
+                        + ("signal.signal(signal.SIGTERM, signal.SIG_IGN); " if ignore_term else "")
+                        + "guard = open(sys.argv[1], 'w'); fcntl.flock(guard, fcntl.LOCK_EX); "
+                        "print('LOCKED', flush=True); time.sleep(60)")
+                proc = subprocess.Popen(["bash", str(CI / "run_logged.sh"), str(Path(directory) / "cancel.log"),
+                                         "bash", "-euo", "pipefail", "-c", '"$@"; echo UNEXPECTED', "test",
+                                         sys.executable, "-u", "-c", code, lock], stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True)
+                try:
+                    self.assertEqual(proc.stdout.readline().strip(), "LOCKED")
+                    proc.send_signal(signal.SIGTERM)
+                    output, _ = proc.communicate(timeout=10)
+                    self.assertEqual(proc.returncode, 143)
+                    self.assertNotIn("UNEXPECTED", output)
+                    with open(lock) as guard:
+                        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                finally:
+                    if proc.poll() is None:
+                        proc.kill()
+                        proc.wait()
 
     def test_original_suite_commands_and_isolation_are_retained(self):
         full=(CI/'full_suite.sh').read_text()

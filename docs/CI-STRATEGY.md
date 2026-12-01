@@ -55,7 +55,7 @@ python3 dev/v1/v1.py integration
 
 [完整编排](../.github/ci/full_suite.sh) 保留 compileall、普通与 -O 单测、Compose preflight、空站安装、重复迁移、真实 DB 回归、主数据迁移、库存/批次/权限/审批/纠错、HTTP 冒烟、旧版本升级、故障恢复、完整期初规模、持久执行尝试/安全续跑/独立逐桶对账、独立备份恢复。原 integration 组合入口不变。PR #40 的确定性排序、签核计划及明确零预期修复由开发基线完整继承，未减少断言或数据规模。
 
-[日志包装](../.github/ci/run_logged.sh) 与被调用脚本各自 `set -euo pipefail`，避免 tee 吞失败，也避免花括号内中间失败后继续运行。自动反向测试确认先打印日志再失败时整体非零、后续命令未执行。
+[日志包装](../.github/ci/run_logged.sh) 与被调用脚本各自 `set -euo pipefail`。包装调用 [标准库日志进程](../.github/ci/log_command.py) 将输出同时写入终端及日志，直接传播子命令退出状态，避免 tee 管道吞失败和花括号内中间失败后继续运行。命令在本次专属进程组内执行，INT/TERM 传递到整组，最多 5 秒后只对该组升级 KILL，等待终止后才进入归属清理。反向测试覆盖打印后失败、后续命令不执行、取消释放真实文件锁及忽略 TERM 的子进程。
 
 普通 PR 可修改工作流、分类器、门禁与测试本身，仓库内门禁不是对恶意 CI 修改的绝对安全边界。上述文件改动必须 L3 且由项目负责人及外部架构审查额外检查；最终需手动合并。没有使用 pull_request_target 执行未经信任代码，没有授予写 token。GitHub 不会在无法生成 merge ref 的冲突 PR 上运行普通 PR 工作流，这类 PR 须先解决冲突。
 
@@ -117,7 +117,7 @@ GitHub 语义参考：[PR 事件与 merge SHA](https://docs.github.com/en/action
 ## 本地验证记录（2026-12-01）
 
 - 首次全仓文档扫描为 48 份，0 问题；无历史引用修复需求，精确例外表为空。当前字段仅核对明确登记项，历史 SHA 和版本保持不变。
-- 新治理自动化 39 项在普通及 `python3 -O` 下通过；既有 dev/v1 22 项在普通及 -O 下通过。compileall、Shell 语法、diff 空白检查通过。
+- 新治理自动化 40 项在普通及 `python3 -O` 下通过；既有 dev/v1 22 项在普通及 -O 下通过。compileall、Shell 语法、diff 空白检查通过。
 - 官方 actionlint 1.7.12 检查三份工作流语法、表达式及 reusable 依赖通过。下载归档 SHA-256 为 `8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8`，已与官方 release checksum 核对；工具仅放在 /tmp，未进入仓库。
 - 本地专用项目 `haxpower-v1-ci-202612010901-1` 的 Compose preflight 成功，Docker 29.9.3 / Compose 5.7.0。随后拉取公共镜像时，Docker Desktop 凭据助手报 WSL `UtilAcceptVsock ... accept4 failed 110` / `error getting credentials`，完整集成未执行。退出 trap 已完成归属核验和该项目资源清理。未修改 Docker/系统认证设置；不把此失败记为完整测试成功。真实完整测试以本 Draft PR 的 Actions 证据为准。
 
@@ -126,3 +126,9 @@ GitHub 语义参考：[PR 事件与 merge SHA](https://docs.github.com/en/action
 [ENG-01 Draft PR #41](https://github.com/LeonEleven/HaxpowerPlatform/pull/41)，目标 main，保持 Draft，等待架构审查。首轮 [Actions 46675049102](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46675049102) 在提交 `8a908da541e1d21329b3b4135c6d96ddf215fd85`、实际候选 `d18394089f04cf0d8606ec25e38eaba002cb2301` 上因事件快照 merge metadata 与候选不一致而失败。classify 和 `v1-required-gate` 均为 failure，lightweight/full 均 skipped，未错误放行；它是 CI-08 的真实失败关闭证据，不是完整工程通过证据。
 
 同分支修复以当前运行 `github.sha == HEAD` 和精确 Base/Head 双亲为权威，异步 merge metadata 只审计，新增 null/旧值与实际候选不匹配的正反回归。[GitHub 异步 mergeability 说明](https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request)。最终候选、run ID、作业结果与耗时以 PR #41 描述及当前 HEAD 的 Actions 制品为持续验收记录；本文件不把旧提交结果转用为新提交成功证据。尚待完成的实际完整作业以该记录为准。
+
+### 连续 push 取消验证与清理修复
+
+真实 [运行 46675421587](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46675421587) 在 Head `80fa49d4f8011165db3a19b8e76bd11d7107676d`、候选 `c71b2589861d0051ee88c376966375a688e41f4d` 上分类 L3、轻量成功、两项完整作业已启动。随后 push 新 Head 自动取消旧完整作业，未颁发成功凭据。原 Shell 管道取消后有孤儿子进程继续占用 operation.lock，两项清理返回 `Resource temporarily unavailable`，已如实记录，不能作为 CI-14 成功证据。GitHub 托管 Runner 的生命周期隔离仍在。
+
+本任务在 CI 范围内用独立进程组日志包装修复信号传播，保持原 v1.py 非阻塞锁和全部归属校验不变。新增真实文件锁与抗 TERM 子进程测试。修复后取消清理及最终完整作业仍须观察实际 Actions，不以本地测试代替。
