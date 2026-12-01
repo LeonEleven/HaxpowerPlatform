@@ -332,8 +332,96 @@ ENG-01 已创建 [Draft PR #41](https://github.com/LeonEleven/HaxpowerPlatform/p
 
 ENG-01 真实连续 push 已自动取消旧运行 `46675421587` 和 `46675704281`，两次完整作业均 cancelled，最终门禁均 failure；没有把旧轻量成功转为完整成功。取消期间发现原日志管道子进程仍持 operation.lock，CI 包装已改为独立进程组传播信号，新增真实文件锁/忽略 TERM 的回归，40 项治理测试普通及 -O 均通过。修复提交为 `0fba4b6d714c22a30e9f6e9f4fc4cfd4cba30c53`，[真实运行 46676233868](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46676233868) 已启动。最终完整工程、取消清理及统一门禁结果以 PR #41 当前 Head 验收记录为准。
 
-## ENG-01A 临时反向验收
+## ENG-01A 合并后运行验收
 
-2026-12-02（Asia/Shanghai）。本段仅用于项目负责人明确授权的真实 L1 反向验收；以下仓库内链接故意指向不存在的文件，应使轻量文档检查与统一 PR 门禁失败。该版本保持 Draft，禁止合并；后续在同一分支及 PR 删除错误链接并记录真实证据。
+2026-12-02（Asia/Shanghai）。本专项由项目负责人授权，仅修改既有 L1 白名单内的交接文档，分支为 `codex/eng-01-acceptance`，开发基线为 `54be498e47ea27b0b034efc120da21c99f9138ae`。不修改 CI 实现、白名单、治理规则、正式 App 或版本；不修改仓库管理设置，不测试向 main 直推、强推、删除、合并或绕过保护。 [ENG-01A Draft PR #42](https://github.com/LeonEleven/HaxpowerPlatform/pull/42)
 
-[ENG-01A 临时验收：故意不存在的仓库文件](ENG-01A-INTENTIONALLY-MISSING-ACCEPTANCE-TARGET.md)
+### ENG-01 架构审查与合并
+
+项目负责人在 ENG-01A 任务书确认 PR #41 已通过 ChatGPT 架构审查，并于 2026-12-02 00:38:30（UTC+8）手动合并。GitHub 已核实状态 Merged、合并时间 `2026-12-01T16:38:30Z` 和合并提交 `54be498e47ea27b0b034efc120da21c99f9138ae`。合并前最终 Head 为 `500e7c1abb57dc01d8c76e585f1f396e568a4e38`，测试合并候选为 `64b4201b9698007b69eb9411a1b9fe41cfc888b8`，最终 PR 完整 CI `46677076736` attempt 2 全部通过。main 的 tree `6ca126405f57d93d2360ebe56ac7e300803a6abd` 与该候选相同，但不同事件与 run 的结果仍独立核验，不互相替代。App 保持 0.22.0。 [PR #41](https://github.com/LeonEleven/HaxpowerPlatform/pull/41) · [合并前最终 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46677076736/attempts/2)
+
+### 真实 L1 反向运行
+
+临时版本在本文件加入明确标识、故意指向不存在仓库文件的 Markdown 链接。该版本仅用于反向验收，保持 Draft，未尝试实际合并。错误链接已在本次正向候选中移除；目标名仅作为历史文字保留为 `ENG-01A-INTENTIONALLY-MISSING-ACCEPTANCE-TARGET.md`。
+
+| 身份或结果 | 实际证据 |
+| --- | --- |
+| Head | `dc0fcfa6918b26cca651137e5144a994d6ad2d04` |
+| Base / merge-base | `54be498e47ea27b0b034efc120da21c99f9138ae` |
+| 实际候选 | `ad0f1a7cfe752a3b67466abef89aadeb1f47830f` |
+| Run / Attempt / Event | `46698334958` / `1` / `pull_request` |
+| classify | success，L1；完整 PR 与候选树均只有登记文档变更 |
+| lightweight | failure；41 项治理测试普通及 -O 均通过后，文档检查在历史文档第 339 行报告唯一 `missing relative path`，退出码 1 |
+| full | skipped；两项完整工程作业未创建、未安装 ERPNext、未启动规模恢复 |
+| v1-required-gate | failure；没有签发轻量成功凭据，没有用 full 的合法跳过掩盖轻量失败 |
+| 整体结果 | completed / failure，符合反向验收预期 |
+
+[反向运行](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46698334958) · [失败的轻量检查](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46698334958/job/142824720658) · [失败门禁](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46698334958/job/142825158106)。分类制品已下载核对，binding 为 `70c9c72633ae8a56effb692af02b751506e4778d8766c02067b3f4a9200d0611`。这是真实 Actions 反向证据，不把本地模拟计为云端验收。
+
+### 正向验收与性能口径
+
+本次候选删除唯一故意错误链接，补充合并、保护和已发生的运行证据。正向结果与耗时待真实运行后补充；最终 Head 自身的运行身份、结果及耗时可归档至 PR #42 描述，不为自引用 SHA 反复创建提交。未经实测不认定 1–2 分钟目标已达到。
+
+比较基线为 PR #39 的 [完整 CI 46638197596](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46638197596)，Head `815e465f07d537db5d797da8e2580df0148e47af`，整体成功。GitHub `createdAt=2026-12-01T11:37:18Z` 至 `updatedAt=2026-12-01T12:20:24Z` 为指定基线 43 分 06 秒（2,586 秒）。首个作业 `11:37:22Z` 至最后作业 `12:20:23Z` 为 43 分 01 秒（2,581 秒）；分别记录以避免混淆排队/调度及收尾与作业执行口径。L1 将记录 classify、lightweight、gate 各自起止及首次作业启动至门禁结束总耗时，再计算减少比例与速度比。API 可观察的初始等待和依赖间隙包含调度与可能排队，不能冒称独立测得的纯 Runner 排队时间。
+
+### main 后置与手动完整验证
+
+两种运行都只验证合成工程，不替代 PR `v1-required-gate`。以下是实际制品与作业状态快照，未完成的最终结果保持待验。
+
+| 运行 | main 后置 | 独立手动完整 |
+| --- | --- | --- |
+| Run / Attempt | `46693647068` / `1` | `46698109777` / `1` |
+| Event | push | workflow_dispatch |
+| Head / candidate | 两者均为 `54be498e47ea27b0b034efc120da21c99f9138ae` | 两者均为 `54be498e47ea27b0b034efc120da21c99f9138ae` |
+| 分类 | 实际 L3 | 实际强制 L3，无低风险输入 |
+| full 作业 | 两项真实执行；规模恢复成功，安装迁移仍运行 | 两项已真实启动，最终结果待验 |
+| 最终检查契约 | v1-baseline-result；最终结果尚未产生 | v1-manual-result；最终结果尚未产生 |
+
+[main 后置运行](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46693647068) · [手动完整运行](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46698109777)。开始前查询既有 workflow_dispatch 运行为空，随后仅通过现有 `gh workflow run v1-baseline.yml --ref main` 触发一次，未修改认证、权限或管理设置。
+
+已下载两份分类制品，event、run ID/attempt、candidate 和 context 均独立核对。后置 binding 为 `0e913ef04ef705d08544acb97deb95eddb443df4051fef2678385c0336498169`，手动 binding 为 `239beee01f28f46559fd8cc54e00b0b2d0cc2005bf8c28ede08621f8c4000333`。后置项目名从 `466936470681/2-1` 派生，手动从 `466981097771/2-1` 派生（均带 `haxpower-v1-ci-` 前缀）；并发组含不同 event 和 run ID，制品名也不同。即使 main SHA 相同，不能复用另一运行的凭据。最终状态待观察，未自动回退 main。
+
+### 分支保护配置与行为证据分层
+
+负责人已确认手动配置完成。2026-12-02 的现有认证 CLI 只读 API 查询进一步独立核实如下配置；没有修改任何设置，也没有发起测试性写入或合并。
+
+| 项目 | 只读配置证据 |
+| --- | --- |
+| main protected | true |
+| 必需状态检查 | 仅 v1-required-gate |
+| 来源及适用范围 | app_id 15368（GitHub Actions），enforcement_level everyone；实际 PR 检查也来自该 App |
+| 严格更新 | required_status_checks.strict = true |
+| PR 规则 | required_pull_request_reviews 对象存在；required_approving_review_count = 0 |
+| 额外评审限制 | require_code_owner_reviews = false，require_last_push_approval = false |
+| 管理员适用 | enforce_admins.enabled = true |
+| 强推 / 删除 main | allow_force_pushes.enabled = false；allow_deletions.enabled = false |
+| 自动合并 | 仓库 allow_auto_merge = false |
+
+真实反向运行证明门禁失败关闭，不能证明已实际阻止合并。PR 的 draft / blocked 状态混合了草稿与其他限制，未作为保护成功拦截的独立证据。严格更新的过期分支行为、非 Draft 失败 PR 的实际合并阻断、管理员与其他边界绕过行为均未执行，继续待验；不为验证这些边界向 main 直推、强推、删除或尝试绕过。CLI 已读到本次要求的详细配置，没有因连接器管理员 API 限制而将负责人确认冒称独立行为测试。
+
+### CI-01 至 CI-16 验收快照
+
+| 编号 | 当前状态与证据 |
+| --- | --- |
+| CI-01 | 真实反向 PR 已 classify success/L1；正向完整成功待本次运行 |
+| CI-02 | ENG-01 原自动化及实际 L3 混合变更证据保留；本次不改变分类规则 |
+| CI-03 | 原删除、重命名、复制、模式、链接、未知路径自动化证据保留；未另造真实破坏性 PR |
+| CI-04 | 原自动化保留；本次反向 Head/Base/候选及真实完整 PR 文档路径已核对 |
+| CI-05 | 真实缺失链接使 lightweight failure；正向去错后运行待验；原锚点/行号测试保留 |
+| CI-06 | L2 仍未启用，原保守路径和拒绝测试保留 |
+| CI-07 | PR #41 最终完整两作业已成功；main 后置与本次手动完整最终状态待补 |
+| CI-08 | ENG-01 分类异常导致真实门禁失败的证据保留 |
+| CI-09 | 本次真实 lightweight failure → gate failure；原取消/跳过/超时等测试证据保留 |
+| CI-10 | 反向 L1 已合法跳过 full；正向 lightweight/gate success + full skipped 待验 |
+| CI-11 | ENG-01 既有真实过时 PR 自动取消及失败门禁证据保留，本次不额外取消完整运行 |
+| CI-12 | 真实 workflow_dispatch 已强制 L3、双完整作业启动；v1-manual-result 最终结果待验 |
+| CI-13 | 实际 push/manual/PR 事件、检查名称契约、run/binding 与资源/制品身份分开；长运行最终检查待产生 |
+| CI-14 | 原隔离/清理/脱敏与取消恢复证据保留；本次 main 规模恢复及清理成功，其他完整作业待验 |
+| CI-15 | 负责人配置确认及 CLI 只读详细配置已核实；实际合并阻断、严格更新和其他边界行为仍待验，不能提前整体关闭 |
+| CI-16 | 本交接及 PR #42 持续归档；当前尚无 CI 实现缺陷发现；后续最终运行结果仍需实际观察或获授权文档维护补齐 |
+
+### 待完成与下一阶段
+
+待完成：正向真实 L1 与性能测量、两种完整长运行的最终结果及身份/清理凭据、main 纯文档后置验证与连续合并的证据、严格更新及实际合并限制等边界验收。未经授权不测试危险管理动作。治理文档 `AGENTS.md`、`docs/CI-STRATEGY.md`、ADR、决策文件等仍含开发期历史状态，本次按严格 L1 范围不改，登记在后续正常 L3 PR（可结合 V1-17D）同步；不能把文档待同步解释为 ENG-01 未合并。
+
+V1-17D 的架构规划仍已批准、实施仍须独立授权。本次未开始 DEMO、未改变 B01–B12、正式 App 0.22.0、HTTP 库存数量写入、RELEASED 或 A01–A19/G01–G12 生产验收状态。本专项保持 Draft，等待 ChatGPT 架构复核和负责人手动合并。
