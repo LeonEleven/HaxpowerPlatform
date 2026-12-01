@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from classify_changes import changes, classify, low_risk
 from check_gate import check
 from check_docs import anchors, exceptions, links, prose, scan, state_checks
+from demo_suite import hosted
 
 CI = Path(__file__).resolve().parents[1]
 ROOT = CI.parents[1]
@@ -256,7 +257,8 @@ class Gate(unittest.TestCase):
         return dict(classify=dict(result='success',outputs=outputs.copy()),
                     lightweight=dict(result='success',outputs=outputs.copy()),
                     full=dict(result='success' if risk=='L3' else 'skipped', outputs=dict(
-                        install_candidate='a'*40,scale_candidate='a'*40,install_binding='binding',scale_binding='binding')))
+                        install_candidate='a'*40,scale_candidate='a'*40,demo_candidate='a'*40,
+                        install_binding='binding',scale_binding='binding',demo_binding='binding')))
 
     def test_success_l3_and_legal_l1_skips(self):
         for risk in ['L1','L3']:
@@ -278,6 +280,16 @@ class Gate(unittest.TestCase):
         for risk in ['L2','L4','',None]:
             with self.subTest(risk=risk),self.assertRaises(ValueError):
                 check(self.evidence(risk),self.needs(),'pr')
+
+    def test_demo_acceptance_requires_an_isolated_hosted_workspace(self):
+        correct = dict(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted", RUNNER_OS="Linux",
+                       GITHUB_WORKSPACE=str(ROOT))
+        hosted(correct)
+        for key, value in (("GITHUB_ACTIONS", "false"), ("RUNNER_ENVIRONMENT", "self-hosted"),
+                           ("RUNNER_OS", "Windows"), ("GITHUB_WORKSPACE", "/"),
+                           ("HP_V1_PROJECT", "haxpower-v1-ci-123-1")):
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "disposable GitHub-hosted"):
+                hosted(dict(correct, **{key: value}))
 
     def test_missing_and_wrong_receipts(self):
         for job in ['classify','lightweight','full']:
@@ -436,8 +448,8 @@ class Shell(unittest.TestCase):
             self.assertIn(command,full)
         for suite in ['integration-regression','opening-scale']:
             self.assertIn('V1_SUITE: '+suite,workflow)
-        self.assertEqual(workflow.count('timeout-minutes: 90'),2)
-        self.assertEqual(workflow.count('persist-credentials: false'),2)
+        self.assertEqual(workflow.count('timeout-minutes: 90'),3)
+        self.assertEqual(workflow.count('persist-credentials: false'),3)
 
 
 if __name__=='__main__':

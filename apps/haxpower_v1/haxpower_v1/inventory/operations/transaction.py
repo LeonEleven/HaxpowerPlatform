@@ -9,6 +9,7 @@ from threading import Lock
 
 import frappe
 
+from ...access import demo
 from .dto import StockError
 
 _adapter_active = ContextVar("hp_v1_stock_adapter_active", default=False)
@@ -40,7 +41,8 @@ def connection(*, read_committed=False, snapshot=False):
             database.sql("START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY")
         else:
             database.sql("START TRANSACTION")
-        yield database
+        with demo.transaction(previous, database):
+            yield database
     finally:
         try:
             # Closing also performs a full rollback if the attempt never committed.

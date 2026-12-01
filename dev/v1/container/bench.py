@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-from identity import identity, require
+from identity import DEMO_PORTS, DEMO_PROJECT, identity, require
 
 
 BENCH = Path("/bench/work/frappe-bench")
@@ -18,7 +18,8 @@ APP = BENCH / "apps/haxpower_v1"
 PYTHON = BENCH / "env/bin/python"
 LOCK = json.loads((Path(__file__).resolve().parents[1] / "versions.lock.json").read_text())
 PROJECT = os.environ["HP_V1_PROJECT"]
-SITE, DATABASE = identity(PROJECT)
+IS_DEMO = PROJECT == DEMO_PROJECT
+SITE, DATABASE = identity(PROJECT, demo=IS_DEMO)
 UPGRADE = f"{PROJECT}-upgrade.localhost"
 RESTORE = f"{PROJECT}-restore.localhost"
 TARGETS = {SITE: DATABASE}
@@ -93,7 +94,8 @@ def secret_command(target):
 
     require(target in TARGETS, "unexpected privileged Bench site")
     args = json.load(sys.stdin)
-    require(args[0] in {"new-site", "restore"}, "unexpected privileged Bench action")
+    require(args[0] in ({"new-site", "restore", "drop-site"} if IS_DEMO else {"new-site", "restore"}),
+            "unexpected privileged Bench action")
     sys.argv = ["bench", "frappe", "--site", target, *[
         SECRET_MARKERS[arg].read_text().strip() if arg in SECRET_MARKERS else arg for arg in args
     ]]
@@ -305,6 +307,19 @@ def check_installed(target=SITE):
 
 def main(action):
     require(os.environ["HP_V1_SITE"] == SITE and os.environ["HP_V1_DB"] == DATABASE, "unexpected site identity")
+    if IS_DEMO:
+        require((WEB, SOCKET) == DEMO_PORTS, "unexpected DEMO ports")
+        if action.startswith("demo-"):
+            from demo_site import operate
+
+            operate(action)
+            return
+        require(action in {"namespace", "secret-command", "web", "socketio", "worker", "scheduler"},
+                "ordinary Bench and test actions cannot target DEMO")
+        if action in {"web", "socketio", "worker", "scheduler"}:
+            from demo_site import verify_runtime
+
+            verify_runtime()
     if action == "secret-command":
         secret_command(sys.argv[2])
         return

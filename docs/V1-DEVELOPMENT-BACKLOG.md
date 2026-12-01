@@ -1,6 +1,6 @@
 # V1 开发 Backlog
 
-2026-12-01（Asia/Shanghai）更新。V1-01 至 V1-15、V1-16A/B/C 和 V1-17A/B/C 已完成工程阶段验收、架构评审并合入 main。目前 App 0.22.0，ENG-01 CI 治理已获独立实施授权并优先推进（见 [CI 策略](CI-STRATEGY.md)），其后为 V1-17D 独立本地持久化演示站，规划已批准，实施须独立授权。每项使用独立 Codex 会话、任务分支与 Draft PR，补充修复沿用原分支和 PR。业务问题按 B 编号追踪，验收证据记入对应 PR。 [当前进度与证据](PROJECT-HANDOFF.md)
+2026-12-01（Asia/Shanghai）更新。V1-01 至 V1-15、V1-16A/B/C 和 V1-17A/B/C 已完成工程阶段验收、架构评审并合入 main。ENG-01 CI 治理已合并，V1-17D 独立本地持久化 DEMO 已获实施授权，候选 App 为 0.23.0。 [DEMO 验收](V1-17D-PERSISTENT-DEMO.md)每项使用独立 Codex 会话、任务分支与 Draft PR，补充修复沿用原分支和 PR。业务问题按 B 编号追踪，验收证据记入对应 PR。 [当前进度与证据](PROJECT-HANDOFF.md)
 
 [实施计划](V1-IMPLEMENTATION-PLAN.md) · [验收清单](V1-ACCEPTANCE-CHECKLIST.md) · [待确认事项](PRODUCTION-READINESS-GAPS.md#业务确认清单)
 

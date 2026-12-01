@@ -75,6 +75,21 @@ class ConfigTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "8100"):
             v1.Project(dict(SETTINGS, HP_V1_WEB_PORT="8000"))
 
+    def test_demo_identity_is_fixed_and_explicit(self):
+        settings = dict(SETTINGS, HP_V1_PROJECT=identity.DEMO_PROJECT, HP_V1_WEB_PORT="8102", HP_V1_SOCKET_PORT="9102")
+        with self.assertRaisesRegex(ValueError, "unknown Compose project"):
+            v1.Project(settings)
+        with self.assertRaisesRegex(ValueError, "unexpected DEMO Compose project"):
+            v1.Project(SETTINGS, demo=True)
+        with self.assertRaisesRegex(ValueError, "fixed loopback ports"):
+            v1.Project(dict(settings, HP_V1_WEB_PORT="8100"), demo=True)
+        project = v1.Project(settings, demo=True)
+        project.config()
+        self.assertEqual((project.site, project.database), (identity.DEMO_SITE, identity.DEMO_DATABASE))
+        for action in ("test", "up", "integration", "opening-scale", "ci-clean"):
+            with self.subTest(action=action), self.assertRaisesRegex(ValueError, "dedicated DEMO lifecycle"):
+                project.operate(action)
+
 
 class SiteTests(unittest.TestCase):
     @classmethod

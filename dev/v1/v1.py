@@ -20,7 +20,7 @@ import tarfile
 import time
 import tomllib
 
-from container.identity import identity, require
+from container.identity import DEMO_PORTS, DEMO_PROJECT, identity, require
 
 
 HERE = Path(__file__).resolve().parent
@@ -80,6 +80,15 @@ def lock_data():
     return lock
 
 
+def check_ambient(project):
+    require(os.environ.get("COMPOSE_PROJECT_NAME", project) == project
+            and not any(os.environ.get(key) for key in ("COMPOSE_FILE", "COMPOSE_PROFILES")),
+            "conflicting ambient Compose configuration")
+    require(os.environ.get("DOCKER_CONTEXT", "default") == "default"
+            and os.environ.get("DOCKER_HOST", "unix:///var/run/docker.sock") == "unix:///var/run/docker.sock",
+            "conflicting Docker target")
+
+
 def options():
     defaults = {"HP_V1_PROJECT": "haxpower-v1-dev", "HP_V1_WEB_PORT": "8100", "HP_V1_SOCKET_PORT": "9100"}
     path = HERE / ".env"
@@ -96,12 +105,7 @@ def options():
     defaults.update({key: os.environ[key] for key in defaults if key in os.environ})
     unknown = {key for key in os.environ if key.startswith("HP_V1_")} - set(defaults)
     require(not unknown, "unsupported HP_V1 environment override")
-    require(os.environ.get("COMPOSE_PROJECT_NAME", defaults["HP_V1_PROJECT"]) == defaults["HP_V1_PROJECT"]
-            and not any(os.environ.get(key) for key in ("COMPOSE_FILE", "COMPOSE_PROFILES")),
-            "conflicting ambient Compose configuration")
-    require(os.environ.get("DOCKER_CONTEXT", "default") == "default"
-            and os.environ.get("DOCKER_HOST", "unix:///var/run/docker.sock") == "unix:///var/run/docker.sock",
-            "conflicting Docker target")
+    check_ambient(defaults["HP_V1_PROJECT"])
     return defaults
 
 
@@ -110,13 +114,15 @@ def call(command, env=None, capture=False):
 
 
 class Project:
-    def __init__(self, settings):
+    def __init__(self, settings, *, demo=False):
         self.project = settings["HP_V1_PROJECT"]
-        self.site, self.database = identity(self.project)
+        self.demo = demo
+        self.site, self.database = identity(self.project, demo=demo)
         self.web = settings["HP_V1_WEB_PORT"]
         self.socket = settings["HP_V1_SOCKET_PORT"]
         require(re.fullmatch(r"81[0-9]{2}", self.web) and re.fullmatch(r"91[0-9]{2}", self.socket),
                 "choose Web 8100–8199 and Socket.IO 9100–9199")
+        require(not demo or (self.web, self.socket) == DEMO_PORTS, "DEMO requires fixed loopback ports")
         self.lock = lock_data()
         self.owner = hashlib.sha256(os.fsencode(ROOT)).hexdigest()
         self.state = HERE / ".runtime" / self.project
@@ -189,6 +195,12 @@ class Project:
                     "develop", "env_file", "configs", "extends", "provider", "use_api_socket")),
                 f"unsafe service configuration for {name}")
         require(service.get("labels", {}).get(OWNER) == self.owner, f"missing owner label for {name}")
+        if self.demo and name in RUNTIME | {"bench"}:
+            command = ["sleep", "infinity"] if name == "bench" else ["python", "/opt/hp-v1/bench.py", name]
+            require(service.get("command") == command and service.get("user") == "1000:1000"
+                    and service.get("cap_drop") == ["ALL"] and not service.get("cap_add")
+                    and service.get("security_opt") == ["no-new-privileges:true"],
+                    f"unexpected DEMO process settings for {name}")
         expected_networks = {"backend"}
         if name == "bench":
             expected_networks.add("egress")
@@ -285,12 +297,12 @@ class Project:
                     and bindings == {f"{port}/tcp": [{"HostIp": "127.0.0.1", "HostPort": port}]},
                     f"unsafe existing {service} port")
             configured = self.web if service == "web" else self.socket
-            require(not container["State"]["Running"] or port == configured,
+            require(not (self.demo or container["State"]["Running"]) or port == configured,
                     f"stop {service} with its configured port before changing it")
         else:
             require(not host["PortBindings"], f"unexpected existing published ports for {service}")
 
-    def resources(self):
+    def resources(self, persistent=None):
         endpoint = self.run("context", "inspect", "default", "--format", "{{.Endpoints.docker.Host}}",
                             capture=True).strip()
         require(endpoint == "unix:///var/run/docker.sock", "Docker default context must use the local socket")
@@ -309,6 +321,11 @@ class Project:
                 containers[container["Id"]] = container
         for kind, names in (("volume", VOLUMES), ("network", NETWORKS)):
             existing = self.run(kind, "ls", "--format", "{{.Name}}", capture=True).splitlines()
+            if self.demo:
+                labelled = self.run(kind, "ls", "--filter", f"label=com.docker.compose.project={self.project}",
+                                    "--format", "{{.Name}}", capture=True).splitlines()
+                require(set(labelled) <= {f"{self.project}_{name}" for name in names},
+                        f"unexpected project-owned DEMO {kind}")
             for name in names:
                 qualified = f"{self.project}_{name}"
                 if qualified not in existing:
@@ -326,6 +343,8 @@ class Project:
                 else:
                     require(resource["Driver"] == "local" and not resource["Options"],
                             f"unexpected volume driver for {qualified}")
+                if persistent is not None:
+                    persistent.add(qualified)
         return containers
 
     def check_ports(self, containers):
@@ -360,7 +379,17 @@ class Project:
                     and stat.S_IMODE(path.stat().st_mode) == 0o444
                     and re.fullmatch(r"[0-9a-f]{48}\n", path.read_text()), "invalid local credential file")
 
+    def pull_images(self):
+        self.dc("pull", "mariadb", "redis-cache", "redis-queue", "bench")
+        for name, image in self.lock["images"].items():
+            digests = json.loads(self.run("image", "inspect", image, "--format", "{{json .RepoDigests}}",
+                                          capture=True))
+            require(image.split("@", 1)[1] in {ref.split("@", 1)[-1] for ref in digests},
+                    f"unexpected pulled digest for {name}")
+            print(f"{name}: {image}", flush=True)
+
     def operate(self, action):
+        require(not self.demo, "use the dedicated DEMO lifecycle")
         self.config()
         if action == "config":
             print(f"Configuration verified for {self.project} / {self.site}")
@@ -396,13 +425,7 @@ class Project:
             self.check_ports(containers)
             if action == "up":
                 self.credential_files(containers)
-                self.dc("pull", "mariadb", "redis-cache", "redis-queue", "bench")
-                for name, image in self.lock["images"].items():
-                    digests = json.loads(self.run("image", "inspect", image, "--format", "{{json .RepoDigests}}",
-                                                  capture=True))
-                    require(image.split("@", 1)[1] in {ref.split("@", 1)[-1] for ref in digests},
-                            f"unexpected pulled digest for {name}")
-                    print(f"{name}: {image}", flush=True)
+                self.pull_images()
                 self.dc("run", "--rm", "--no-deps", "-T", "volume-init")
                 self.dc("up", "-d", "--wait", "--wait-timeout", "180", *sorted(BASE))
                 self.verify_database_services()
@@ -470,10 +493,32 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("config", "preflight", "up", "prepare", "new-site", "install-erpnext",
                                            "install-app", "migrate", "test", "check", "start", "stop",
-                                           "integration", "integration-regression", "opening-scale", "smoke", "ci-clean"))
+                                           "integration", "integration-regression", "opening-scale", "smoke", "ci-clean",
+                                           "demo"))
+    parser.add_argument("demo_action", nargs="?", choices=("config", "preflight", "status", "init", "start", "stop",
+                                                           "restart", "backup", "reset", "restore", "rebuild",
+                                                           "facts", "post"))
+    parser.add_argument("--confirm")
+    parser.add_argument("--backup-id")
     args = parser.parse_args()
+    if (args.action == "demo") != (args.demo_action is not None):
+        parser.error("a DEMO action is required only for the demo command")
+    if ((args.confirm is not None and args.demo_action not in {"reset", "restore", "rebuild"})
+            or (args.backup_id is not None) != (args.demo_action == "restore")):
+        parser.error("invalid DEMO confirmation or backup options")
     try:
-        Project(options()).operate(args.action)
+        if args.action == "demo":
+            check_ambient(DEMO_PROJECT)
+            require(not any(key.startswith("HP_V1_") for key in os.environ),
+                    "DEMO uses fixed settings without HP_V1 overrides")
+            web, socket_port = DEMO_PORTS
+            project = Project({"HP_V1_PROJECT": DEMO_PROJECT, "HP_V1_WEB_PORT": web,
+                               "HP_V1_SOCKET_PORT": socket_port}, demo=True)
+            from demo import Lifecycle
+
+            Lifecycle(project).execute(args.demo_action, confirm=args.confirm, backup_id=args.backup_id)
+        else:
+            Project(options()).operate(args.action)
     except subprocess.CalledProcessError as error:
         if error.stderr:
             print(error.stderr.strip(), file=sys.stderr)

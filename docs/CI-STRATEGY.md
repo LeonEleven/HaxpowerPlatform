@@ -1,6 +1,6 @@
 # ENG-01 CI 风险分层与合并治理
 
-2026-12-01（Asia/Shanghai）。状态：实施中，交付终点为 Draft PR 架构审查；尚未正式交付、合并或启用分支保护。项目负责人在 ENG-01 任务书和本次会话明确授权实施，顺序优先于 V1-17D。独立工程治理任务不占用 V1 业务编号。当前 App：`0.22.0`。
+2026-12-02（Asia/Shanghai）。ENG-01 和 ENG-01A 已通过架构审查，PR #41、#42 已由负责人手动合并。main 经典分支保护已启用，唯一必需检查为 `v1-required-gate`。当前 App：`0.23.0`。 [最终运行证据](PROJECT-HANDOFF-HISTORY.md#eng-01-最终运行证据)
 
 开发基线：`7d1ced37b2882df529ae125cae59159baa06f1bf`，与任务书审查基线及当时最新 origin/main 一致。PR #36–#40 已合并，开始时无开放 PR、工作区干净。分支为 `codex/eng-01-ci-governance`。不修改正式业务实现、App 版本、B01–B12、生产数据、普通员工数量 HTTP 写入或 RELEASED；A01–A19、G01–G12 保持原验收状态。
 
@@ -110,7 +110,7 @@ python3 -O -m unittest discover -s dev/v1 -v
 5. 核对设置实际生效，建立真实文档 L1 PR 测量耗时；验证故意失败不能合并、过时提交需重跑、连续 push 取消旧运行。
 6. 运行手动完整入口，观察 main 文档/工程后置验证及连续合并独立证据，登记实际结果；若失败，按独立授权修复，不自动回退 main。
 
-Codex 本任务不修改分支保护、Rulesets、权限或任何仓库管理设置。CI-15 只能在负责人完成配置并核验后关闭。完成 Draft PR 后停止等待架构审查，V1-17D 继续等待独立实施授权。
+Codex 本任务不修改分支保护、Rulesets、权限或任何仓库管理设置。CI-15 只能在负责人完成配置并核验后关闭。PR #41、#42 已合并，V1-17D 已取得独立实施授权。
 
 GitHub 语义参考：[PR 事件与 merge SHA](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)、[复用工作流及输出](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)。
 
@@ -138,3 +138,7 @@ GitHub 语义参考：[PR 事件与 merge SHA](https://docs.github.com/en/action
 取消包装修复提交 `0fba4b6d714c22a30e9f6e9f4fc4cfd4cba30c53` 对应 [运行 46676233868](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46676233868)。本次补充文档把 CI-08/09/11 已观察的失败关闭及自动取消证据写入矩阵，并作为同 PR 新提交，验证修复后的旧运行取消清理及新 Head 重新执行。所有成功仅归属其实际候选；该运行启动不等于完整工程通过。最终实际 Head、候选、run/作业 ID、结论、耗时和取消清理结果统一记录在 [PR #41](https://github.com/LeonEleven/HaxpowerPlatform/pull/41) 描述及对应 Actions 制品中，避免文档自引用 SHA 导致错误转用旧结果。
 
 实际取消 46676233868 继续暴露 Actions 最外层临时 Shell 未将信号传入包装，清理仍失败且门禁 failure；不能把仅本地的进程组测试写成云端修复完成。完整工作流的日志命令改为 `exec` 替换 Actions 外层 Shell，取消测试同步模拟该外层 Shell 后再验证文件锁释放。保留失败记录，并在后续真实取消运行复验。白名单另加硬性目录边界测试，即使误登记 App/.github/dev 下其他 Markdown 也不能进入 L1。
+
+## V1-17D L3 验收扩展
+
+完整套件继续运行 `isolated-install-and-migrate` 和 `opening-scale-and-restore`，新增并行的 `persistent-demo-lifecycle`。该作业在独占的 GitHub 托管 Runner 上使用固定 DEMO 身份。门禁要求三个重型作业各自的候选和 run/attempt 绑定凭据。L1 继续合法跳过完整套件。DEMO 仅上传脱敏事实摘要和候选凭据。 [DEMO 工程验收](V1-17D-PERSISTENT-DEMO.md#工程验收)

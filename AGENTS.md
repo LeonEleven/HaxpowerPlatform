@@ -8,7 +8,7 @@
 
 ## 当前阶段限制
 
-V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收和架构评审并合入 main。正式路线为 ERPNext v16 + 独立 HaxpowerPlatform Frappe App。B01、B03、B10（含 B10-07 补充规则）及 B12 已获业务批准。V1-17A/B/C 已完成工程交付并分别合入 PR #36、#37、#38，App 为 0.22.0。ENG-01 CI 风险分层与合并治理已获独立实施授权并优先推进，交付终点为 Draft PR 架构审查，尚未正式验收。之后为 V1-17D 独立本地持久化演示站，规划已批准，实施须独立授权，安排于 V1-18 前。生产放行 `RELEASED` 尚未授权。正式员工库存数量 HTTP 写入保持关闭，开放须通过 [V1 验收清单](docs/V1-ACCEPTANCE-CHECKLIST.md) 并取得明确授权。 [V1-17 需求与规划](docs/V1-17-REQUIREMENTS.md) · [V1-17A 专项签核](docs/V1-17A-OPENING-SIGNOFF.md)
+V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收和架构评审并合入 main。正式路线为 ERPNext v16 + 独立 HaxpowerPlatform Frappe App。B01、B03、B10（含 B10-07 补充规则）及 B12 已获业务批准。V1-17A/B/C 已完成工程交付并分别合入 PR #36、#37、#38，App 为 0.22.0。ENG-01 已通过架构审查，PR #41、#42 已合并。V1-17D 独立本地持久化 DEMO 已取得实施授权，目标 App 0.23.0，交付终点为 Draft PR 架构审查，安排于 V1-18 前。生产放行 `RELEASED` 尚未授权。正式员工库存数量 HTTP 写入保持关闭，开放须通过 [V1 验收清单](docs/V1-ACCEPTANCE-CHECKLIST.md) 并取得明确授权。 [V1-17 需求与规划](docs/V1-17-REQUIREMENTS.md) · [V1-17A 专项签核](docs/V1-17A-OPENING-SIGNOFF.md)
 
 ## 职责与决策
 
@@ -89,5 +89,5 @@ V1-17C 独立对账、权限和恢复见 [公司对账契约](docs/V1-17C-OPENIN
 
 - 遵循 [CI 策略](docs/CI-STRATEGY.md)：登记普通 Markdown 为 L1，L2 暂不启用，未知路径及治理规则为 L3。新增治理要求或机器配置不得登记为普通文档降级。
 - PR 必须以事件固定的完整差异与实际合并候选验证；最终门禁为 `v1-required-gate`。CI 源码、工作流和测试修改须 L3 并接受额外人工审查。
-- 保留两项完整工程测试、资源隔离、脱敏与清理。手动和 main 后置结果不能替代 PR 门禁。
+- 保留既有两项完整工程测试及 DEMO 生命周期验收、资源隔离、脱敏与清理。手动和 main 后置结果不能替代 PR 门禁。
 - ENG-01 合并后由项目负责人手动启用 main 分支保护；Codex 不修改分支保护、Rulesets 或仓库管理设置，不自动合并。

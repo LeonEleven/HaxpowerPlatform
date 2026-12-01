@@ -2,9 +2,11 @@
 
 ## 当前状态
 
+**2026-12-02 V1-17D 实施快照。** 项目负责人已授权 V1-17D，开发基线为 PR #42 的合并提交 `01dc0bd951d995b1ea87a58143be054c4928c2f5`。当前 App：`0.23.0`。工程真实验收及未完成项见 [DEMO 文档](V1-17D-PERSISTENT-DEMO.md)。ENG-01 两项长运行及 PR #42 的 L1 验收已核实。 [ENG-01 最终证据](PROJECT-HANDOFF-HISTORY.md#eng-01-最终运行证据)
+
 **2026-12-02 ENG-01A 验收快照。** 项目负责人确认 ENG-01 已通过 ChatGPT 架构审查并于 00:38:30（UTC+8）手动合并 PR #41，main 为 `54be498e47ea27b0b034efc120da21c99f9138ae`，App 0.22.0。负责人已配置 main 经典分支保护，现有 CLI 只读查询已核实详细配置；实际合并阻断等边界行为仍待验。ENG-01A [Draft PR #42](https://github.com/LeonEleven/HaxpowerPlatform/pull/42) 已在同一 PR 完成真实 L1 反向失败关闭及正向成功验证，错误链接已移除；正向首次作业至门禁耗时 60 秒，对比指定 43 分 06 秒基线减少约 97.68%。最终归档 Head 的运行结果追加 PR 描述；main 后置和独立手动完整运行尚未全部结束，不提前记录成功。完整身份、状态、限制及 CI-01–CI-16 见 [合并后验收归档](PROJECT-HANDOFF-HISTORY.md#eng-01a-合并后运行验收)。此前快照保留历史语境，受限的治理文档更新另行登记。
 
-**2026-12-01 ENG-01 开发快照。** 已核对 main 基线 `7d1ced37b2882df529ae125cae59159baa06f1bf`，PR #39/#40 已合并，当前 App：`0.22.0`。ENG-01 已获独立实施授权，优先于 V1-17D；当前为 [Draft PR #41](https://github.com/LeonEleven/HaxpowerPlatform/pull/41) 架构审查准备及实际 CI 验证阶段，尚未正式交付。验收、实际 CI 和合并后待办见 [CI 策略](CI-STRATEGY.md)。此前快照与历史 SHA 保留原意。
+**2026-12-01 ENG-01 开发快照。** 已核对 main 基线 `7d1ced37b2882df529ae125cae59159baa06f1bf`，PR #39/#40 已合并，当时 App：`0.22.0`。ENG-01 已获独立实施授权，优先于 V1-17D；当前为 [Draft PR #41](https://github.com/LeonEleven/HaxpowerPlatform/pull/41) 架构审查准备及实际 CI 验证阶段，尚未正式交付。验收、实际 CI 和合并后待办见 [CI 策略](CI-STRATEGY.md)。此前快照与历史 SHA 保留原意。
 
 **2026-12-01（Asia/Shanghai）核对。** V1-17A/B/C 均已完成工程交付并分别合入 PR #36、#37、#38。当前 main 为 `82b0d5f0e9b20dfad62f75393d45724ce83e4bb2`，App 0.22.0。V1-17C 最终架构复审提交为 `8771bc095af902d31517ec1eaba0b6e283038466`，完整 CI 的 `isolated-install-and-migrate` 和 `opening-scale-and-restore` 均通过。项目负责人 LeonEleven 于 14:43:37（06:43:37 UTC）手动合并 PR #38，状态为 Closed / Merged。独立恢复前后均匹配全部 1,000 桶。 [PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38) · [最终 CI 46567542243](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243) · [V1-17C 最终交付归档](PROJECT-HANDOFF-HISTORY.md#v1-17c-最终交付归档)
 
@@ -58,7 +60,7 @@ PR #34 于 17:13:22（UTC+8）合入 main，交接基线为 `1e88c24b75474facaa9
 
 旧系统库存及流水曾经由数据库直接修改。正式迁移以冻结并经专项签核的实盘为准，旧账只供参考，旧系统历史以只读方式保留。先准备正式主数据并全面使用新编码（规格 `P000001`，SKU `P000001-001`），旧编码长期可搜索。首次切换优先盲盘。旧状态代码和 `product_no` 的真实批次语义仍须可靠来源确认。旧资料背景及保护边界见历史交接。 [迁移规则](V1-16-PRODUCT-CONFIGURATION-AND-MIGRATION.md) · [旧系统资料背景](PROJECT-HANDOFF-HISTORY.md#旧系统资料与迁移背景)
 
-当前工程任务为 ENG-01A 合并后运行验收与证据归档；其后为 V1-17D 独立本地持久化演示站，规划已批准，实施须独立授权。第五个 ChatGPT 架构与业务分析会话负责 V1-17D 的架构分析及获授权后的开发推进，随后负责 V1-18 浏览器登录、主数据和查询，以及 V1-19 浏览器库存操作与审批。后续沿用 V1-20 全链路、升级、容量和兼容性回归，V1-21 阿里云部署与恢复，V1-22 上线签核及切换。 [V1-17D 演示站规划](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划) · [任务边界](V1-DEVELOPMENT-BACKLOG.md#查询迁移界面与上线)
+当前工程任务为已获授权的 V1-17D 独立本地持久化 DEMO。第五个 ChatGPT 架构与业务分析会话负责 V1-17D 的架构分析及获授权后的开发推进，随后负责 V1-18 浏览器登录、主数据和查询，以及 V1-19 浏览器库存操作与审批。后续沿用 V1-20 全链路、升级、容量和兼容性回归，V1-21 阿里云部署与恢复，V1-22 上线签核及切换。 [V1-17D 演示站规划](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划) · [任务边界](V1-DEVELOPMENT-BACKLOG.md#查询迁移界面与上线)
 
 V1-17D 使用现有合成数据生成器，经正式主数据迁移、实盘冻结、专项签核、受控原生执行及独立逐桶对账初始化。演示环境须独立、本地、持久化，采用合成身份和独立演示授权，与 CI 和生产隔离。演示基线恢复和完整重新初始化须明确授权。普通启动及重启保留演示数据，禁止以直接修改库存底层表实现重置。浏览器业务功能归属 V1-18/19。 [V1-17D 批准范围](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划)
 

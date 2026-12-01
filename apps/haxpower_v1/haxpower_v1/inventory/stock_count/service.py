@@ -11,9 +11,11 @@ from uuid import uuid4
 
 import frappe
 
-from ..batch.authorization import is_synthetic_sku
+from ..batch.authorization import is_operational_sku
 from frappe.utils import now_datetime
 
+from ...access import demo
+from ...catalog.initial_configuration import FORMAL_UNIT_LIMITS
 from ...access import policy
 from ...adapters.erpnext import stock_count as native
 from .. import availability, versions
@@ -55,6 +57,9 @@ def synthetic_candidate(company, *, limits, rate=Decimal(0), allow_gl=False):
 
 
 def _authorize(company):
+    if demo.active() and _candidate.get() is None:
+        actor = demo.authorize_stock(company, demo.Capability.COUNT)
+        return Candidate(actor, company, FORMAL_UNIT_LIMITS, Decimal(0), False)
     return require_fixture(_candidate.get(),company,'COUNT_NOT_ENABLED')
 
 
@@ -74,12 +79,12 @@ def _selection(sku_id, payload):
 
 def _select_locked(sku_id, payload):
     sku = batches._load_sku(sku_id,locked=True)
-    if not is_synthetic_sku(sku):
+    if not is_operational_sku(sku):
         policy.deny()
     def authorize(current):
         policy.require_operation(policy.Operation.COUNT,locked=True)
         _authorize(_candidate.get().company)
-        if not is_synthetic_sku(current):
+        if not is_operational_sku(current):
             policy.deny()
     # V1-06 controlled provisioning, in this same transaction; no SKU creation.
     parsed = selection(payload)

@@ -23,7 +23,7 @@ def check(evidence, needs, kind):
         require(full.get("result") == "skipped", "L1 full-suite state is unexpected")
     else:
         require(full.get("result") == "success", "required full engineering did not succeed")
-        for suite in ("install", "scale"):
+        for suite in ("install", "scale", "demo"):
             require(full.get("outputs", {}).get(suite + "_candidate") == expected["candidate"] and
                     full.get("outputs", {}).get(suite + "_binding") == expected["binding"],
                     f"missing or mismatched {suite} receipt")

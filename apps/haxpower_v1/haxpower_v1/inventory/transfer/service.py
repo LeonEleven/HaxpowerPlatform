@@ -9,6 +9,8 @@ from uuid import uuid4
 
 import frappe
 
+from ...access import demo
+from ...catalog.initial_configuration import FORMAL_UNIT_LIMITS
 from ...access import policy
 from ...adapters.erpnext import stock_entry as stock, transfer as native
 from .. import availability
@@ -52,6 +54,9 @@ def synthetic_candidate(company, *, limits, allow_same_warehouse=False):
 
 
 def _authorize(company):
+    if demo.active() and _candidate.get() is None:
+        actor = demo.authorize_stock(company, demo.Capability.TRANSFER)
+        return Candidate(actor, company, FORMAL_UNIT_LIMITS, False)
     return require_fixture(_candidate.get(), company, "TRANSFER_NOT_ENABLED")
 
 

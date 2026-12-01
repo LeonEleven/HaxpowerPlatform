@@ -4,6 +4,7 @@ import re
 
 import frappe
 
+from ...access import demo
 from ...access.policy import active_actor, deny
 from .dto import BatchError
 from .normalization import CANDIDATE_VERSION, FORMAL_VERSION
@@ -41,3 +42,9 @@ def require_candidate_writer(sku):
         or not is_synthetic_sku(sku)
     ):
         raise BatchError("BATCH_POLICY_NOT_APPROVED")
+
+
+def is_operational_sku(sku):
+    if demo.active():
+        return demo.allows_sku(sku)
+    return is_synthetic_sku(sku)

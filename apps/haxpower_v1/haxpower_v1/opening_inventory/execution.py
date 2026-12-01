@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import frappe
 
-from ..access import policy
+from ..access import demo, policy
 from ..adapters.erpnext import receipt, stock_entry as native
 from ..catalog.validation import KEY
 from ..inventory import versions
@@ -58,7 +58,12 @@ class Permit:
     entry: object = None
 
 
-def _isolate(company, *, allow_restore=False):
+def _isolate(company, *, allow_restore=False, recovering=False):
+    if demo.active():
+        capability = (demo.Capability.RECONCILE if allow_restore else
+                      demo.Capability.RECOVER if recovering else demo.Capability.OPENING)
+        demo.authorize(company, capability, locked=True)
+        return
     actor = frappe.session.user
     project = os.getenv("HP_V1_PROJECT", "")
     site = frappe.local.site or ""
@@ -590,7 +595,7 @@ def _stage(db, company, identity, checksum, group, key, attempt_id):
 
 
 def _recover(db, company, identity, checksum, group, key, *, attempt_id=None, failure=None):
-    _isolate(company)
+    _isolate(company, recovering=attempt_id is None)
     plan, control = signoff.execution_subject(db, company, identity, checksum, group)
     _, request, binding, replay = _request_state(plan, group, frappe.session.user, key)
     try:

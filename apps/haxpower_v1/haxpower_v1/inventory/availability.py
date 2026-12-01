@@ -5,7 +5,7 @@ from decimal import Decimal
 
 import frappe
 
-from .batch.authorization import is_synthetic_sku
+from .batch.authorization import is_operational_sku
 
 from ..access import policy
 from ..adapters.erpnext import batch as native_batch, stock_entry as stock
@@ -31,7 +31,7 @@ class Availability:
 
 
 def resolve_existing(sku, parsed):
-    if not is_synthetic_sku(sku):
+    if not is_operational_sku(sku):
         policy.deny()
     try:
         batch = _resolve_existing(sku, parsed, locked=True).batch
