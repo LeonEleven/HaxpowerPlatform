@@ -48,4 +48,9 @@ Stage 1F 的完整业务事件方案保留为审计备选。当业务要求独�
 
 ## V1-17C 独立公司对账
 
-V1-17C 使用两条证据路径独立重建应有量与实际量。报告及控制状态在站点共享守卫保护的同一事务提交，原库存数量由 ERPNext 管理。 [对账契约](V1-17C-OPENING-RECONCILIATION.md)
+V1-17C 已通过第二轮架构复审并合入 PR #38（App 0.22.0）。公司级期初使用以下技术决策。 [PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38) · [最终 CI 46567542243](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243)
+
+- **两条独立证据路径。** 应有量由原签核计划、冻结版本及实盘明细重建。实际量由 ERPNext 有效 SLE 与 Bundle 重建，并核查 Bin、库存版本和领域单据关联。按 Company、SKU、叶库位及精确批次比较两侧库存桶的并集，覆盖明确实盘零、清单外历史和库存。系统在途按原移库行交接独立核对。 [对账契约](V1-17C-OPENING-RECONCILIATION.md)
+- **原生历史完整性。** 原始 Material Receipt 每条 Detail 恰有一条入库 SLE，两者引用同一 Bundle，Bundle 反向绑定原凭证类型、编号及明细。唯一批次分配须与原生腿的数量和方向一致。查验同凭证或同明细下未被引用的 Bundle。隔离 MariaDB 中，同一明细的 +1 与 −1 补偿历史维持桶、Bin、Batch 和业务净数量，仍被对账及独立原始基线读取拒绝。历史合法性须核实原生结构。 [安装迁移作业](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243/job/142370187119)
+- **报告与恢复。** 共享库存守卫下使用 READ COMMITTED，原子提交私有不可变报告与控制状态。用新连接及同一守卫确认 COMMIT 回包丢失的持久结果。报告保存恢复事件 ID、确认人、时间及结果。恢复同一备份点到独立站后，保留历史报告和摘要并生成新报告，重新核对全部 1,000 桶，原生库存事实摘要一致。 [规模与恢复作业](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243/job/142370186722)
+- **对账与放行。** `RECONCILED` 表示当前核查通过，历史报告需按当前事实重验。生产验收字段保持 `PENDING`，`RELEASED` 由独立发布治理决定，正式员工库存数量 HTTP 写入保持关闭。 [B10-07d](DECISIONS.md#b10-07-专项签核补充规则) · [发布验收](V1-ACCEPTANCE-CHECKLIST.md)

@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+**2026-12-01（Asia/Shanghai）核对。** V1-17A/B/C 均已完成工程交付并分别合入 PR #36、#37、#38。当前 main 为 `82b0d5f0e9b20dfad62f75393d45724ce83e4bb2`，App 0.22.0。V1-17C 最终架构复审提交为 `8771bc095af902d31517ec1eaba0b6e283038466`，完整 CI 的 `isolated-install-and-migrate` 和 `opening-scale-and-restore` 均通过。项目负责人 LeonEleven 于 14:43:37（06:43:37 UTC）手动合并 PR #38，状态为 Closed / Merged。独立恢复前后均匹配全部 1,000 桶。 [PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38) · [最终 CI 46567542243](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243) · [V1-17C 最终交付归档](PROJECT-HANDOFF-HISTORY.md#v1-17c-最终交付归档)
+
 **2026-11-29（Asia/Shanghai）核对。** V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收、架构评审并合入 main。项目负责人 LeonEleven 于 15:46:35 手动合并 PR #33，对应提交为 `9f4efa80bf5d0e54fadfc41ad3e27955e5e648bc`，App 0.19.0。V1-16A/B/C 从旧系统主数据到实盘冻结的业务规模合成演练通过，冻结 1,000 桶，其中 44 桶为明确实盘零。准备阶段全程无库存数量变动，正式员工库存数量 HTTP 写入保持关闭。 [合并 PR #33](https://github.com/LeonEleven/HaxpowerPlatform/pull/33) · [最终 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46234564390) · [第三个架构会话工程证据](PROJECT-HANDOFF-HISTORY.md#第三个架构会话交付与工程证据)
 
 PR #34 于 17:13:22（UTC+8）合入 main，交接基线为 `1e88c24b75474facaa938fa9b5e335f4f4e3e2e5`，隔离工程 CI 通过。 [PR #34](https://github.com/LeonEleven/HaxpowerPlatform/pull/34) · [CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46240117748)
@@ -9,8 +11,6 @@ PR #34 于 17:13:22（UTC+8）合入 main，交接基线为 `1e88c24b75474facaa9
 **2026-11-30（Asia/Shanghai）核对。** 项目负责人于 10:52:07 合并 PR #36，`main` 基线为 `c5266597807eca269d3f732c3a03366ddaad076b`，App 0.20.0。V1-17A 已交付正式配置核查、公司期初准备、不可变执行计划及专项签核。 [PR #36](https://github.com/LeonEleven/HaxpowerPlatform/pull/36) · [最终评审提交 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46335158275) · [专项签核契约](V1-17A-OPENING-SIGNOFF.md)
 
 2026-12-01（Asia/Shanghai）核对，V1-17B 已完成第二轮 ChatGPT 架构复审并由项目负责人合并 PR #37。最终复审提交为 `178caaa35a135f227def3b728d26807583febfc0`，完整 CI 为 `46417013805`，合并提交为 `525e3e951533aaf234c69d2d15464533bb645d36`，App 为 0.21.0。 [PR #37](https://github.com/LeonEleven/HaxpowerPlatform/pull/37) · [完整 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46417013805)
-
-V1-17C App 0.22.0 第一轮审查基线 `92feaae4be34e22db6dec7376d49471a071ad786` 已通过两项完整工程 CI。第一轮审查要求补充原始收货 Detail、Bundle 与 SLE 精确关联及恢复报告审计。补充范围和验收证据见 Draft PR #38，下一步是 ChatGPT 第二轮架构审查。生产放行与 A01–A19、G01–G12 按发布计划继续验收。V1-17D 须独立授权。 [独立对账契约](V1-17C-OPENING-RECONCILIATION.md) · [Draft PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38) · [第一轮基线 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46550674328)
 
 ## 项目与开发环境
 
@@ -27,6 +27,9 @@ V1-17C App 0.22.0 第一轮审查基线 `92feaae4be34e22db6dec7376d49471a071ad78
 | V1-16A · 0.17.0 | 正式编码、独立 Item 标识、历史标识和授权搜索、规格单位、首批配置、权限拆分及正式批次策略。 [正式建档](PRODUCT-MODEL.md#16-v1-16a-正式建档) |
 | V1-16B · 0.18.0 | 四张旧主数据表与标准 Excel、来源映射、字段级差异、私有证据与幂等建档。 [主数据迁移契约](V1-16B-MASTER-DATA-MIGRATION.md) |
 | V1-16C · 0.19.0 | 四张旧库存表、来源映射、批次清洗、明盘与盲盘、差异、实物审核及不可变冻结。 [期初库存契约](V1-16C-OPENING-INVENTORY.md) |
+| V1-17A · 0.20.0 | 公司配置及准备核查、不可变计划、专项签核和自审例外。 [专项签核契约](V1-17A-OPENING-SIGNOFF.md) |
+| V1-17B · 0.21.0 | 严格 T0、原生分组执行、持久尝试及安全恢复和续跑。 [执行契约](V1-17B-OPENING-EXECUTION.md) |
+| V1-17C · 0.22.0 | 公司级逐桶对账、原生历史完整性、不可变报告和独立备份恢复复验。 [对账契约](V1-17C-OPENING-RECONCILIATION.md) |
 
 ## V1-17 必须继承的约束
 
@@ -43,39 +46,38 @@ V1-17C App 0.22.0 第一轮审查基线 `92feaae4be34e22db6dec7376d49471a071ad78
 | B06 已批准 | 全局审批默认关闭，提交时固化，具权创建者可自审。移库发出和接收分两阶段，接收及剩余退回无需重复审批。已生效纠错始终专项审批，正式期初入账始终专项签核。 [审批决策](DECISIONS.md#9-b06-正式库存审批规则2026-11-25) |
 | B07、B08 已批准 | 原行可部分、多次纠错，累计不超实际生效额度。有下游动作（含无差异盘点）进入人工审核。正式业务历史长期保留，采用 ERPNext 原生数量账加 Haxpower 轻量审计。生产备份实施由 B11 完善。 [纠错与留存决策](DECISIONS.md#10-b07-库存纠错与-b08-审计留存2026-11-26) |
 | B02、B09 部分已批准 | 产品与库存读取独立，字段、角色矩阵、默认仓库范围及 Excel 独立授权已批准，生成及下载均重验。库存按品牌 SKU 汇总，在途独立。无库存预留，采用动态属性，无辅助数量账，设备原则和多关键词需求已批准。当前 AND 为 V1-15 架构实现，复杂布尔搜索未获业务批准。员工分配、仓库编码、职责及浏览器兼容版本待确认。 [查询与权限决策](DECISIONS.md#11-b02-和-b09-查询权限及功能范围) |
-| B01、B03、B10 已批准 | 首批产品配置及统一新编码、严格批次身份及历史审核、切换日实盘和专项签核默认双人及明确授权例外。V1-16B/C 字段及模板以现行契约为准。B10-07 补充规则已批准，正式人员分配及工程验证待完成。 [正式决策](DECISIONS.md#12-b01-b03-b10-正式业务规则) |
-| B12 已批准 | 正式配置、显式零估值、统一 T0、补录、重估、关闭期间及配置治理。实际生产设置、V1-22 签定的生产 T0 和工程验收待完成。 [B12 与 B10-07 补充规则](DECISIONS.md#13-b12-与-b10-07-补充规则2026-11-29) |
+| B01、B03、B10 已批准 | 首批产品配置及统一新编码、严格批次身份及历史审核、切换日实盘和专项签核默认双人及明确授权例外。V1-16B/C 字段及模板以现行契约为准。B10-07 补充规则已批准并完成期初工程验证，正式人员分配及生产验收待完成。 [正式决策](DECISIONS.md#12-b01-b03-b10-正式业务规则) |
+| B12 已批准 | 正式配置、显式零估值、统一 T0、补录、重估、关闭期间及配置治理。实际生产设置、V1-22 签定的生产 T0 和发布验收待完成。 [B12 与 B10-07 补充规则](DECISIONS.md#13-b12-与-b10-07-补充规则2026-11-29) |
 | B04、B11 待确认 | 同仓跨库位与接收岗位。阿里云部署、备份、加密、RPO/RTO、监控和回退职责。 [业务确认清单](PRODUCTION-READINESS-GAPS.md#业务确认清单) |
 
 ## 旧系统迁移与下一阶段
 
 旧系统库存及流水曾经由数据库直接修改。正式迁移以冻结并经专项签核的实盘为准，旧账只供参考，旧系统历史以只读方式保留。先准备正式主数据并全面使用新编码（规格 `P000001`，SKU `P000001-001`），旧编码长期可搜索。首次切换优先盲盘。旧状态代码和 `product_no` 的真实批次语义仍须可靠来源确认。旧资料背景及保护边界见历史交接。 [迁移规则](V1-16-PRODUCT-CONFIGURATION-AND-MIGRATION.md) · [旧系统资料背景](PROJECT-HANDOFF-HISTORY.md#旧系统资料与迁移背景)
 
-V1-17B 受控入账已合入，当前交付 V1-17C 公司整体对账。V1-17 完成后进入 V1-17D 独立本地持久化演示站，再依原编号开展 V1-18 浏览器登录、主数据和查询，V1-19 库存操作与审批，V1-20 全链路、升级、容量和兼容性回归，V1-21 阿里云部署与恢复，V1-22 上线签核及切换。 [V1-17D 演示站规划](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划) · [任务边界](V1-DEVELOPMENT-BACKLOG.md#查询迁移界面与上线)
+下一项工程任务为 V1-17D 独立本地持久化演示站，规划已批准，实施须独立授权。第五个 ChatGPT 架构与业务分析会话负责 V1-17D 的架构分析及获授权后的开发推进，随后负责 V1-18 浏览器登录、主数据和查询，以及 V1-19 浏览器库存操作与审批。后续沿用 V1-20 全链路、升级、容量和兼容性回归，V1-21 阿里云部署与恢复，V1-22 上线签核及切换。 [V1-17D 演示站规划](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划) · [任务边界](V1-DEVELOPMENT-BACKLOG.md#查询迁移界面与上线)
+
+V1-17D 使用现有合成数据生成器，经正式主数据迁移、实盘冻结、专项签核、受控原生执行及独立逐桶对账初始化。演示环境须独立、本地、持久化，采用合成身份和独立演示授权，与 CI 和生产隔离。演示基线恢复和完整重新初始化须明确授权。普通启动及重启保留演示数据，禁止以直接修改库存底层表实现重置。浏览器业务功能归属 V1-18/19。 [V1-17D 批准范围](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划)
 
 ## 生产风险与发布验收
+
+生产放行 `RELEASED` 尚未授权，正式员工库存数量 HTTP 写入保持关闭。实际生产配置、T0、岗位分配、容量与锁窗口、备份恢复及放行分别验收。A01–A19 和 G01–G12 继续追踪。
 
 | 风险 | 后续验收 |
 | --- | --- |
 | 正式员工数量写入 HTTP 入口关闭。原生审批执行身份桥接仅限隔离合成环境。 | 正式身份、授权与原生入口专项验收，通过发布验收并明确授权后开放（A10、A12、A19，G06/G07）。 |
 | B12 的正式配置与估值、GL、补录和关闭期间仍待工程与生产验收。已接收移库异常及复杂跨单补偿须经单独批准，当前进入人工审核且阻断自动数量变动。 | 验证正式配置及数量影响，签定异常与补偿路径（A09、A14，G04/G08/G11）。 |
-| 部分数量操作全量复核历史并持共享库存锁。查询设有 200,000 条原生流水等容量保护。CI 中 192 条真实合成 SLE 是功能及性能基线。 | V1-20 使用多年生产规模的合成 SLE，验证容量保护、持锁时间、吞吐、查询和写入并发以及超时恢复（A13、A15，G05/G06/G09）。 |
+| 部分数量操作全量复核历史并持共享库存锁。查询设有 200,000 条原生流水等容量保护。V1-15 CI 中 192 条真实合成 SLE 是查询功能及性能基线。 | V1-20 使用多年生产规模的合成 SLE，验证容量保护、持锁时间、吞吐、查询和写入并发以及超时恢复（A13、A15，G05/G06/G09）。 |
 | Excel 固定字段和复杂 JSON 属性列仍需改善员工可读性。私有上传、正式业务附件、代理和下载安全尚待验收。 | V1-18/19 验证 Excel 展示与员工流程，V1-20/21 结合 V1-16C 工程证据复验上传、撤权和反向代理入口（A12、A16–A18，G06/G09）。 |
 | 最高权限破坏原生账时，轻量审计无法保证独立重建完整库存历史。 | B11 落实一致备份、异地存储、权限控制和恢复演练，按同一恢复点还原并逐桶对账（A13、A18–A19，G08/G12）。 |
 
 [生产就绪差距](PRODUCTION-READINESS-GAPS.md) · [发布验收清单](V1-ACCEPTANCE-CHECKLIST.md)
 
-## 协作流程与新会话读取顺序
+## 协作流程与第五个架构会话读取顺序
 
 ChatGPT 与项目负责人澄清业务、分析架构、编写开发任务书。项目负责人确认业务规则及实施授权。Codex 按任务书使用独立任务分支及会话开发、测试、Commit、Push 并创建 Draft PR。ChatGPT 核查实际源码、提交和 CI；补充修复继续在原任务分支及 PR 完成。项目负责人手动合并。GitHub 仓库文档是长期项目事实与业务决策的主要来源，候选方案保持待确认，交接记录保留有日期的证据。
 
 1. 从本交接和 [AGENTS.md](../AGENTS.md) 了解进度及协作约束，获取最新 `origin/main` 并核对当前工作区、相关 PR 和 CI。
-2. 阅读 [DECISIONS.md](DECISIONS.md) 和 [生产就绪差距](PRODUCTION-READINESS-GAPS.md) 核对业务批准范围及开放条件。
-3. 阅读 [V1-17 需求与规划](V1-17-REQUIREMENTS.md)、[V1-16 需求及规划](V1-16-REQUIREMENTS.md)、[主数据迁移契约](V1-16B-MASTER-DATA-MIGRATION.md) 和 [期初冻结验证契约](V1-16C-OPENING-INVENTORY.md#服务和-v1-17-契约)，按需查阅 [产品模型](PRODUCT-MODEL.md)、[库存模型](INVENTORY-MODEL.md)、[权限](PERMISSIONS.md) 和 [API 契约](API-CONTRACTS.md)。
-4. 规划任务时阅读 [架构决策](ARCHITECTURE-DECISION-RECORD.md)、[适配边界](ERPNEXT-V1-ADAPTATION-BOUNDARIES.md)、[实施计划](V1-IMPLEMENTATION-PLAN.md)、[开发 Backlog](V1-DEVELOPMENT-BACKLOG.md) 和 [验收清单](V1-ACCEPTANCE-CHECKLIST.md)。需要复核既往用例时查阅 [历史交接](PROJECT-HANDOFF-HISTORY.md)。
-
-## V1-17A 实施交接
-
-2026-11-29（Asia/Shanghai）核对 PR #35 已合入 `4f3aaee62c66312f6e19324c1b8dc5efef60d91f`，审查 CI 46261260421 通过。V1-17A App 0.20.0 已提交 Draft PR，待工程 CI 和 ChatGPT 架构审查。隔离环境已完成 50 项 App 回归、正常及例外签核、多冻结覆盖和原生在途交接，专项流程前后数量事实一致。V1-17B 在获得独立授权后接入事务内验证和受控原生入账。 [Draft PR #36](https://github.com/LeonEleven/HaxpowerPlatform/pull/36) · [专项签核契约](V1-17A-OPENING-SIGNOFF.md)
-
-2026-11-30（Asia/Shanghai）记录第一轮架构审查。审查基线为 `c1139106d6f0c910be807148ce1bd5aefff2ea98`，完整工程 CI 46275186207 已通过。P1-01 补充缺失来源 ID 的公司级实物处置核查，P2-01 提供独立签核人的封存证据分页审阅。修复沿用 App 0.20.0 和 Draft PR #36，等待复审。后续 CI 与专项探针证据见同一 PR。 [Draft PR #36](https://github.com/LeonEleven/HaxpowerPlatform/pull/36) · [第一轮审查基线 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46275186207)
+2. 阅读 [项目决策](DECISIONS.md) 核对 B01、B03、B10（含 B10-07a 至 d）、B12 和 V1-17D 的批准范围，再查阅 [发布验收清单](V1-ACCEPTANCE-CHECKLIST.md) 及 [生产就绪差距](PRODUCTION-READINESS-GAPS.md)。
+3. 阅读 [专项签核契约](V1-17A-OPENING-SIGNOFF.md)、[执行与恢复契约](V1-17B-OPENING-EXECUTION.md)、[公司对账契约](V1-17C-OPENING-RECONCILIATION.md) 及 [V1-17C 最终归档](PROJECT-HANDOFF-HISTORY.md#v1-17c-最终交付归档)，继承完整期初证据链。
+4. 阅读 [V1-17 需求与规划](V1-17-REQUIREMENTS.md)、[V1-16 需求及规划](V1-16-REQUIREMENTS.md)、[主数据迁移契约](V1-16B-MASTER-DATA-MIGRATION.md) 和 [期初冻结验证契约](V1-16C-OPENING-INVENTORY.md#服务和-v1-17-契约)，按需查阅 [产品模型](PRODUCT-MODEL.md)、[库存模型](INVENTORY-MODEL.md)、[权限](PERMISSIONS.md) 和 [API 契约](API-CONTRACTS.md)。
+5. 规划任务时阅读 [架构决策](ARCHITECTURE-DECISION-RECORD.md)、[适配边界](ERPNEXT-V1-ADAPTATION-BOUNDARIES.md)、[实施计划](V1-IMPLEMENTATION-PLAN.md)、[开发 Backlog](V1-DEVELOPMENT-BACKLOG.md) 和 [验收清单](V1-ACCEPTANCE-CHECKLIST.md)。需要复核既往用例时查阅 [历史交接](PROJECT-HANDOFF-HISTORY.md)。
