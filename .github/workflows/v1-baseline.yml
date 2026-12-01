@@ -1,0 +1,111 @@
+name: V1 baseline and manual validation
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Preserve each main commit's own evidence, including rapid successive merges.
+# Manual runs have a different group and cannot cancel a baseline or a PR.
+concurrency:
+  group: v1-${{ github.event_name }}-${{ github.sha }}-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  classify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      risk: ${{ steps.classification.outputs.risk }}
+      candidate: ${{ steps.classification.outputs.candidate }}
+      binding: ${{ steps.classification.outputs.binding }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Classify complete event-pinned changes
+        id: classification
+        run: python3 .github/ci/classify_changes.py --evidence "$RUNNER_TEMP/classification.json"
+      - name: Upload classification evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: classification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/classification.json
+          if-no-files-found: error
+          retention-days: 14
+
+  lightweight:
+    needs: classify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      risk: ${{ steps.receipt.outputs.risk }}
+      candidate: ${{ steps.receipt.outputs.candidate }}
+      binding: ${{ steps.receipt.outputs.binding }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate governance, documentation and whitespace
+        run: |
+          python3 -m unittest discover -s .github/ci/tests -v
+          python3 -O -m unittest discover -s .github/ci/tests -v
+          python3 -m compileall -q .github/ci
+          python3 .github/ci/check_docs.py
+          python3 .github/ci/classify_changes.py --evidence "$RUNNER_TEMP/lightweight.json"
+          python3 - <<'PYCODE'
+          import json, os, subprocess
+          from pathlib import Path
+          evidence = json.loads((Path(os.environ['RUNNER_TEMP']) / 'lightweight.json').read_text())
+          base = evidence['context']['base']
+          if base == '0' * 40:
+              base = subprocess.check_output(['git', 'hash-object', '-t', 'tree', '/dev/null'], text=True).strip()
+          subprocess.run(['git', 'diff', '--check', base, 'HEAD'], check=True)
+          PYCODE
+      - name: Upload lightweight receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lightweight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lightweight.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Issue receipt
+        id: receipt
+        run: python3 .github/ci/classify_changes.py
+
+  full:
+    needs: classify
+    if: needs.classify.outputs.risk == 'L3'
+    uses: ./.github/workflows/v1-full-suite.yml
+
+  result:
+    name: v1-${{ github.event_name == 'push' && 'baseline-result' || 'manual-result' }}
+    if: always()
+    needs: [classify, lightweight, full]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require successful jobs and matching candidate receipts
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 .github/ci/check_gate.py --kind ${{ github.event_name == 'push' && 'baseline' || 'manual' }} --evidence "$RUNNER_TEMP/gate.json"
+      - name: Upload successful gate evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: baseline-or-manual-result-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gate.json
+          if-no-files-found: error
+          retention-days: 14

@@ -242,3 +242,7 @@ V1-14 仅执行具有完整原生证据、额度和历史顺序的直接反向�
 V1-17A/B/C 已完成各自工程交付。V1-17C 继续适用已批准的 B10-07a 至 d 和 B12。最终架构复审提交为 `8771bc095af902d31517ec1eaba0b6e283038466`，两项完整 CI 通过。项目负责人于 2026-12-01 14:43:37（06:43:37 UTC）手动合并 PR #38，合并提交为 `82b0d5f0e9b20dfad62f75393d45724ce83e4bb2`，App 0.22.0。 [PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38) · [最终 CI 46567542243](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243) · [对账契约](V1-17C-OPENING-RECONCILIATION.md)
 
 V1-17D 独立本地持久化演示站规划已批准，工程实施仍须独立授权。生产 `RELEASED` 尚未授权。 [批准的演示站规划](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划)
+
+## 14. ENG-01 工程治理授权（2026-12-01）
+
+来源：项目负责人 ENG-01 任务书及本次独立 Codex 会话。已同意 ENG-01 优先于 V1-17D，建立三级风险 CI 与统一 PR 门禁；本次授权实施、测试、Commit、Push 和面向 main 的 Draft PR。ENG-01 合并后由负责人手动启用 main 分支保护。此项为工程治理决定，不变更 B01–B12，不授权 V1-17D 实施、生产 RELEASED、普通员工库存数量 HTTP 写入、仓库管理设置或自动合并。 [CI 策略](CI-STRATEGY.md)

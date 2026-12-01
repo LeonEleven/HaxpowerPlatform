@@ -1,0 +1,135 @@
+name: V1 reusable full engineering
+
+on:
+  workflow_call:
+    outputs:
+      install_candidate:
+        value: ${{ jobs.isolated-install-and-migrate.outputs.candidate }}
+      install_binding:
+        value: ${{ jobs.isolated-install-and-migrate.outputs.binding }}
+      scale_candidate:
+        value: ${{ jobs.opening-scale-and-restore.outputs.candidate }}
+      scale_binding:
+        value: ${{ jobs.opening-scale-and-restore.outputs.binding }}
+
+permissions:
+  contents: read
+
+jobs:
+  isolated-install-and-migrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      candidate: ${{ steps.receipt.outputs.candidate }}
+      binding: ${{ steps.receipt.outputs.binding }}
+    env:
+      HP_V1_PROJECT: haxpower-v1-ci-${{ github.run_id }}1-${{ github.run_attempt }}
+      V1_SUITE: integration-regression
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify pinned candidate and create evidence directory
+        id: candidate
+        run: |
+          mkdir -p "$RUNNER_TEMP/hp-v1-evidence"
+          python3 .github/ci/classify_changes.py --evidence "$RUNNER_TEMP/hp-v1-evidence/classification.json"
+
+      - name: Set run-scoped loopback ports
+        env:
+          RUN_NUMBER: ${{ github.run_id }}
+        run: |
+          [[ "$RUN_NUMBER" =~ ^[1-9][0-9]{0,19}$ ]]
+          offset=$((10#${RUN_NUMBER: -2}))
+          printf 'HP_V1_WEB_PORT=%s\nHP_V1_SOCKET_PORT=%s\n' "$((8100 + offset))" "$((9100 + offset))" >> "$GITHUB_ENV"
+
+      - name: Static checks and isolated Compose preflight
+        env:
+          DIFF_BASE: ${{ steps.candidate.outputs.base }}
+        run: exec bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/preflight.log" bash .github/ci/full_suite.sh preflight
+
+      - name: Run isolated engineering suite
+        run: exec bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/integration.log" bash .github/ci/full_suite.sh suite
+
+      - name: Remove resources owned by this run
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/hp-v1-evidence"
+          exec bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/cleanup.log" bash .github/ci/full_suite.sh cleanup
+
+      - name: Upload redacted engineering evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: v1-engineering-${{ github.run_id }}-${{ github.run_attempt }}-integration-regression
+          path: ${{ runner.temp }}/hp-v1-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Issue receipt only after suite, cleanup and upload succeed
+        id: receipt
+        run: python3 .github/ci/classify_changes.py
+
+  opening-scale-and-restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      candidate: ${{ steps.receipt.outputs.candidate }}
+      binding: ${{ steps.receipt.outputs.binding }}
+    env:
+      HP_V1_PROJECT: haxpower-v1-ci-${{ github.run_id }}2-${{ github.run_attempt }}
+      V1_SUITE: opening-scale
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify pinned candidate and create evidence directory
+        id: candidate
+        run: |
+          mkdir -p "$RUNNER_TEMP/hp-v1-evidence"
+          python3 .github/ci/classify_changes.py --evidence "$RUNNER_TEMP/hp-v1-evidence/classification.json"
+
+      - name: Set run-scoped loopback ports
+        env:
+          RUN_NUMBER: ${{ github.run_id }}
+        run: |
+          [[ "$RUN_NUMBER" =~ ^[1-9][0-9]{0,19}$ ]]
+          offset=$((10#${RUN_NUMBER: -2}))
+          printf 'HP_V1_WEB_PORT=%s\nHP_V1_SOCKET_PORT=%s\n' "$((8100 + offset))" "$((9100 + offset))" >> "$GITHUB_ENV"
+
+      - name: Static checks and isolated Compose preflight
+        env:
+          DIFF_BASE: ${{ steps.candidate.outputs.base }}
+        run: exec bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/preflight.log" bash .github/ci/full_suite.sh preflight
+
+      - name: Run isolated engineering suite
+        run: exec bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/integration.log" bash .github/ci/full_suite.sh suite
+
+      - name: Remove resources owned by this run
+        if: always()
+        run: |
+          mkdir -p "$RUNNER_TEMP/hp-v1-evidence"
+          exec bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/cleanup.log" bash .github/ci/full_suite.sh cleanup
+
+      - name: Upload redacted engineering evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: v1-engineering-${{ github.run_id }}-${{ github.run_attempt }}-opening-scale
+          path: ${{ runner.temp }}/hp-v1-evidence/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Issue receipt only after suite, cleanup and upload succeed
+        id: receipt
+        run: python3 .github/ci/classify_changes.py

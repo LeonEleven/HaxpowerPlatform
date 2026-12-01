@@ -323,3 +323,11 @@ ChatGPT 于 2026-11-29 完成复审。四项问题全部解决，未发现新增
 - **恢复复验。** 将同一恢复点的数据库、站点配置及公私文件恢复到独立站，重读不可变历史报告并生成新报告，全部 1,000 桶重新匹配。原生库存事实摘要在恢复前后均为 `70dc020852a295d655442ddc1461d1941d6ef9486216fc1888dc47cce06665c5`。 [规模与恢复作业](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243/job/142370186722)
 - **其他工程证据。** 29 桶混合用例包含 110,001 同桶合计，19 项持久数据库或文件故障注入均阻断。合法原始在途 5 PC 与新实物 3 PC 分别核对。已完成和部分执行的 0.21.0 计划均通过升级兼容验证，部分执行保留首组回执并安全续跑。数量及报告 COMMIT 回包丢失均验证恢复。正式员工数量 HTTP 写入保持关闭。 [安装迁移作业](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243/job/142370187119)
 - **后续交接。** V1-17D 是下一项工程任务，演示站规划已获业务批准，须独立取得实施授权。生产 `RELEASED` 尚未授权，A01–A19 和 G01–G12 继续验收。 [对账契约](V1-17C-OPENING-RECONCILIATION.md) · [当前交接](PROJECT-HANDOFF.md)
+
+## ENG-01 开发基线与授权归档
+
+2026-12-01（Asia/Shanghai），任务书基线与实际 origin/main 均为 `7d1ced37b2882df529ae125cae59159baa06f1bf`，PR #39/#40 已合并，App 0.22.0。开始时工作区干净、无开放 PR；从该 main 创建 `codex/eng-01-ci-governance`。负责人明确授权 ENG-01 优先于 V1-17D。当前实施中，终点为 Draft PR 架构审查，未正式交付。此前 V1-17C 归档中“下一项 V1-17D”保留当时语境，最新顺序以本记录和当前交接为准。 [CI 策略与验收](CI-STRATEGY.md) · [当前交接](PROJECT-HANDOFF.md)
+
+ENG-01 已创建 [Draft PR #41](https://github.com/LeonEleven/HaxpowerPlatform/pull/41)，首次提交 `8a908da541e1d21329b3b4135c6d96ddf215fd85`。首轮 [Actions 46675049102](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46675049102) 因 GitHub 异步 merge metadata 与权威候选不一致而分类失败，统一门禁相应失败关闭。修复、真实后续 CI、候选及耗时记录以 [CI 策略](CI-STRATEGY.md#draft-pr-与首轮真实验证) 和 PR 当前 HEAD 验收记录为准。未合并、未启用保护、未放行生产。
+
+ENG-01 真实连续 push 已自动取消旧运行 `46675421587` 和 `46675704281`，两次完整作业均 cancelled，最终门禁均 failure；没有把旧轻量成功转为完整成功。取消期间发现原日志管道子进程仍持 operation.lock，CI 包装已改为独立进程组传播信号，新增真实文件锁/忽略 TERM 的回归，40 项治理测试普通及 -O 均通过。修复提交为 `0fba4b6d714c22a30e9f6e9f4fc4cfd4cba30c53`，[真实运行 46676233868](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46676233868) 已启动。最终完整工程、取消清理及统一门禁结果以 PR #41 当前 Head 验收记录为准。

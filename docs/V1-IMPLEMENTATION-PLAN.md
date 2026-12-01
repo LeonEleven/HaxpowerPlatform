@@ -135,3 +135,7 @@ V1-17A/B/C 已完成工程交付并分别合入 PR #36、#37、#38（App 0.22.0�
 ## V1-17C 独立公司对账
 
 V1-17C 已验证逐桶对账、原生历史完整性、1,000 桶全流程及独立恢复后重新对账。V1-17D 继承已签核计划、原生执行及 `RECONCILED` 的证据链。正式生产容量、锁窗口及 `RELEASED` 按发布阶段独立验收。 [PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38) · [最终 CI 46567542243](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243) · [对账契约](V1-17C-OPENING-RECONCILIATION.md)
+
+## ENG-01 工程治理顺序（2026-12-01）
+
+项目负责人已授权 ENG-01 优先于 V1-17D 实施，独立分支与 Draft PR，不占用或重新编号 V1 业务任务。建立三级风险 CI、统一 PR 门禁和合并后基线；L2 暂不启用。分支保护由负责人在合并后手动配置。V1-17D 规划已批准但实施须独立授权，正式 App 仍为 0.22.0，生产发布条件不变。 [CI 策略及验收](CI-STRATEGY.md)
