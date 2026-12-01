@@ -7,77 +7,102 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: v1-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
-  isolated-install-and-migrate:
-    name: ${{ matrix.check_name }}
+  classify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - check_name: isolated-install-and-migrate
-            suite: integration-regression
-            namespace: '1'
-          - check_name: opening-scale-and-restore
-            suite: opening-scale
-            namespace: '2'
-    env:
-      HP_V1_PROJECT: haxpower-v1-ci-${{ github.run_id }}${{ matrix.namespace }}-${{ github.run_attempt }}
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 5
+    outputs:
+      risk: ${{ steps.classification.outputs.risk }}
+      candidate: ${{ steps.classification.outputs.candidate }}
+      binding: ${{ steps.classification.outputs.binding }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
           fetch-depth: 0
-
-      - name: Set run-scoped loopback ports
-        env:
-          RUN_NUMBER: ${{ github.run_id }}
-        run: |
-          [[ "$RUN_NUMBER" =~ ^[1-9][0-9]{0,19}$ ]]
-          offset=$((10#${RUN_NUMBER: -2}))
-          printf 'HP_V1_WEB_PORT=%s\nHP_V1_SOCKET_PORT=%s\n' "$((8100 + offset))" "$((9100 + offset))" >> "$GITHUB_ENV"
-
-      - name: Static checks and isolated Compose preflight
-        run: |
-          mkdir -p "$RUNNER_TEMP/hp-v1-evidence"
-          {
-            git rev-parse HEAD
-            docker compose version
-            git diff --check "origin/main...HEAD"
-            python3 -m compileall -q apps/haxpower_v1 dev/v1
-            python3 -m unittest discover -s dev/v1 -v
-            python3 -O -m unittest discover -s dev/v1 -v
-            python3 dev/v1/v1.py preflight
-          } 2>&1 | tee "$RUNNER_TEMP/hp-v1-evidence/preflight.log"
-
-      - name: Run isolated engineering suite
-        env:
-          V1_SUITE: ${{ matrix.suite }}
-        run: |
-          {
-            python3 dev/v1/v1.py up
-            python3 dev/v1/v1.py prepare
-            python3 dev/v1/v1.py "$V1_SUITE"
-            if [[ "$V1_SUITE" == integration-regression ]]; then
-              python3 dev/v1/v1.py start
-              python3 dev/v1/v1.py smoke
-            fi
-          } 2>&1 | tee "$RUNNER_TEMP/hp-v1-evidence/integration.log"
-
-      - name: Remove resources owned by this run
-        if: always()
-        run: |
-          python3 dev/v1/v1.py ci-clean 2>&1 | tee "$RUNNER_TEMP/hp-v1-evidence/cleanup.log"
-
-      - name: Upload redacted engineering evidence
+      - name: Classify complete event-pinned changes
+        id: classification
+        run: python3 .github/ci/classify_changes.py --evidence "$RUNNER_TEMP/classification.json"
+      - name: Upload classification evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: v1-engineering-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.suite }}
-          path: ${{ runner.temp }}/hp-v1-evidence/*.log
+          name: classification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/classification.json
+          if-no-files-found: error
+          retention-days: 14
+
+  lightweight:
+    needs: classify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      risk: ${{ steps.receipt.outputs.risk }}
+      candidate: ${{ steps.receipt.outputs.candidate }}
+      binding: ${{ steps.receipt.outputs.binding }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate governance, documentation and whitespace
+        run: |
+          python3 -m unittest discover -s .github/ci/tests -v
+          python3 -O -m unittest discover -s .github/ci/tests -v
+          python3 -m compileall -q .github/ci
+          python3 .github/ci/check_docs.py
+          python3 .github/ci/classify_changes.py --evidence "$RUNNER_TEMP/lightweight.json"
+          python3 - <<'PYCODE'
+          import json, os, subprocess
+          from pathlib import Path
+          evidence = json.loads((Path(os.environ['RUNNER_TEMP']) / 'lightweight.json').read_text())
+          base = evidence['context']['base']
+          if base == '0' * 40:
+              base = subprocess.check_output(['git', 'hash-object', '-t', 'tree', '/dev/null'], text=True).strip()
+          subprocess.run(['git', 'diff', '--check', base, 'HEAD'], check=True)
+          PYCODE
+      - name: Upload lightweight receipt
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: lightweight-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/lightweight.json
+          if-no-files-found: error
+          retention-days: 14
+      - name: Issue receipt
+        id: receipt
+        run: python3 .github/ci/classify_changes.py
+
+  full:
+    needs: classify
+    if: needs.classify.outputs.risk == 'L3'
+    uses: ./.github/workflows/v1-full-suite.yml
+
+  result:
+    name: v1-required-gate
+    if: always()
+    needs: [classify, lightweight, full]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Require successful jobs and matching candidate receipts
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: python3 .github/ci/check_gate.py --kind pr --evidence "$RUNNER_TEMP/gate.json"
+      - name: Upload successful gate evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pr-gate-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/gate.json
           if-no-files-found: error
           retention-days: 14

@@ -296,3 +296,11 @@ App 0.19.0 的期初文件、权限、流程和冻结验证见 [期初库存契�
 `integration` 在空站与带原生库存的合并 V1-16B 升级站运行 `opening`，恢复后用 `opening-recovered` 复验冻结和私有文件。合成规模探针使用既有 V1-16B 三轮迁移产生的来源映射完成 1,000 条旧库存参考的实盘及冻结，输出各阶段规模、审核、零库存和耗时。探针逐项比较既有 SKU 及原生库存、批次、单据、盘点版本、审批、纠错和幂等事实。
 
 PR #33 审查补充仍为 0.19.0。盘点第 2 版由当前任务导出并核对工作簿修订号，新增发现须分配一次稳定发现键。第 1 版的已存原件通过归档解析复验。合成专项覆盖带真实旧账面的明盘、字段撤权、独立实物处置、原生在途专项交接、两人并发、重复工作簿和封存历史报告。
+
+## ENG-01 分层 CI 与门禁
+
+[CI 策略](../../docs/CI-STRATEGY.md) 规定完整 PR 及实际候选 SHA 分类。只有登记的普通文档进入 L1；本 README 可为 L1，dev/v1 的源码、测试和编排均为 L3。L2 暂不启用。PR 最终检查为 `v1-required-gate`。手动完整入口和 main 后置结果独立，不能替代 PR 门禁。
+
+两项完整作业迁入 [可复用工作流](../../.github/workflows/v1-full-suite.yml)，仍执行 `integration-regression` 与 `opening-scale`，本地组合入口 `integration` 保持原义。保留原固定 Action SHA、一次性 Runner、90 分钟超时、独立项目/回环端口、归属清理及脱敏。Shell 日志包装和实际被调用脚本均启用 `set -euo pipefail`，任何中间失败立即传播。完成凭据仅在测试、清理及上传全部成功后产生。
+
+治理测试命令为 `python3 -m unittest discover -s .github/ci/tests -v`，文档检查为 `python3 .github/ci/check_docs.py`，从仓库根运行；既有正式业务测试未减少。ENG-01 当前处于实施及 Draft PR 审查准备阶段，分支保护待合并后由负责人手动启用。

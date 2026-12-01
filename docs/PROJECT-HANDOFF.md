@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+**2026-12-01 ENG-01 开发快照。** 已核对 main 基线 `7d1ced37b2882df529ae125cae59159baa06f1bf`，PR #39/#40 已合并，当前 App：`0.22.0`。ENG-01 已获独立实施授权，优先于 V1-17D；当前为开发及 Draft PR 架构审查准备阶段，尚未正式交付。验收、实际 CI 和合并后待办见 [CI 策略](CI-STRATEGY.md)。此前快照与历史 SHA 保留原意。
+
 **2026-12-01（Asia/Shanghai）核对。** V1-17A/B/C 均已完成工程交付并分别合入 PR #36、#37、#38。当前 main 为 `82b0d5f0e9b20dfad62f75393d45724ce83e4bb2`，App 0.22.0。V1-17C 最终架构复审提交为 `8771bc095af902d31517ec1eaba0b6e283038466`，完整 CI 的 `isolated-install-and-migrate` 和 `opening-scale-and-restore` 均通过。项目负责人 LeonEleven 于 14:43:37（06:43:37 UTC）手动合并 PR #38，状态为 Closed / Merged。独立恢复前后均匹配全部 1,000 桶。 [PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38) · [最终 CI 46567542243](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243) · [V1-17C 最终交付归档](PROJECT-HANDOFF-HISTORY.md#v1-17c-最终交付归档)
 
 **2026-11-29（Asia/Shanghai）核对。** V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收、架构评审并合入 main。项目负责人 LeonEleven 于 15:46:35 手动合并 PR #33，对应提交为 `9f4efa80bf5d0e54fadfc41ad3e27955e5e648bc`，App 0.19.0。V1-16A/B/C 从旧系统主数据到实盘冻结的业务规模合成演练通过，冻结 1,000 桶，其中 44 桶为明确实盘零。准备阶段全程无库存数量变动，正式员工库存数量 HTTP 写入保持关闭。 [合并 PR #33](https://github.com/LeonEleven/HaxpowerPlatform/pull/33) · [最终 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46234564390) · [第三个架构会话工程证据](PROJECT-HANDOFF-HISTORY.md#第三个架构会话交付与工程证据)
@@ -54,7 +56,7 @@ PR #34 于 17:13:22（UTC+8）合入 main，交接基线为 `1e88c24b75474facaa9
 
 旧系统库存及流水曾经由数据库直接修改。正式迁移以冻结并经专项签核的实盘为准，旧账只供参考，旧系统历史以只读方式保留。先准备正式主数据并全面使用新编码（规格 `P000001`，SKU `P000001-001`），旧编码长期可搜索。首次切换优先盲盘。旧状态代码和 `product_no` 的真实批次语义仍须可靠来源确认。旧资料背景及保护边界见历史交接。 [迁移规则](V1-16-PRODUCT-CONFIGURATION-AND-MIGRATION.md) · [旧系统资料背景](PROJECT-HANDOFF-HISTORY.md#旧系统资料与迁移背景)
 
-下一项工程任务为 V1-17D 独立本地持久化演示站，规划已批准，实施须独立授权。第五个 ChatGPT 架构与业务分析会话负责 V1-17D 的架构分析及获授权后的开发推进，随后负责 V1-18 浏览器登录、主数据和查询，以及 V1-19 浏览器库存操作与审批。后续沿用 V1-20 全链路、升级、容量和兼容性回归，V1-21 阿里云部署与恢复，V1-22 上线签核及切换。 [V1-17D 演示站规划](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划) · [任务边界](V1-DEVELOPMENT-BACKLOG.md#查询迁移界面与上线)
+当前优先工程任务为 ENG-01 CI 治理；其后为 V1-17D 独立本地持久化演示站，规划已批准，实施须独立授权。第五个 ChatGPT 架构与业务分析会话负责 V1-17D 的架构分析及获授权后的开发推进，随后负责 V1-18 浏览器登录、主数据和查询，以及 V1-19 浏览器库存操作与审批。后续沿用 V1-20 全链路、升级、容量和兼容性回归，V1-21 阿里云部署与恢复，V1-22 上线签核及切换。 [V1-17D 演示站规划](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划) · [任务边界](V1-DEVELOPMENT-BACKLOG.md#查询迁移界面与上线)
 
 V1-17D 使用现有合成数据生成器，经正式主数据迁移、实盘冻结、专项签核、受控原生执行及独立逐桶对账初始化。演示环境须独立、本地、持久化，采用合成身份和独立演示授权，与 CI 和生产隔离。演示基线恢复和完整重新初始化须明确授权。普通启动及重启保留演示数据，禁止以直接修改库存底层表实现重置。浏览器业务功能归属 V1-18/19。 [V1-17D 批准范围](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划)
 

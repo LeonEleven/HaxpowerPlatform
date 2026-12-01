@@ -54,3 +54,9 @@ V1-17C 已通过第二轮架构复审并合入 PR #38（App 0.22.0）。公司�
 - **原生历史完整性。** 原始 Material Receipt 每条 Detail 恰有一条入库 SLE，两者引用同一 Bundle，Bundle 反向绑定原凭证类型、编号及明细。唯一批次分配须与原生腿的数量和方向一致。查验同凭证或同明细下未被引用的 Bundle。隔离 MariaDB 中，同一明细的 +1 与 −1 补偿历史维持桶、Bin、Batch 和业务净数量，仍被对账及独立原始基线读取拒绝。历史合法性须核实原生结构。 [安装迁移作业](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243/job/142370187119)
 - **报告与恢复。** 共享库存守卫下使用 READ COMMITTED，原子提交私有不可变报告与控制状态。用新连接及同一守卫确认 COMMIT 回包丢失的持久结果。报告保存恢复事件 ID、确认人、时间及结果。恢复同一备份点到独立站后，保留历史报告和摘要并生成新报告，重新核对全部 1,000 桶，原生库存事实摘要一致。 [规模与恢复作业](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243/job/142370186722)
 - **对账与放行。** `RECONCILED` 表示当前核查通过，历史报告需按当前事实重验。生产验收字段保持 `PENDING`，`RELEASED` 由独立发布治理决定，正式员工库存数量 HTTP 写入保持关闭。 [B10-07d](DECISIONS.md#b10-07-专项签核补充规则) · [发布验收](V1-ACCEPTANCE-CHECKLIST.md)
+
+## ENG-01 CI 治理（2026-12-01，实施中）
+
+项目负责人通过 ENG-01 任务书及本次会话批准独立工程治理并授权实施，优先于 V1-17D。采用标准库风险分类：逐文件普通 Markdown 白名单为 L1，L2 暂停启用，治理、App、未知路径及非普通文件为 L3。以事件 Base/Head 和实际候选 SHA 双重差异分类，当前 run/attempt 凭据绑定统一 `v1-required-gate`，异常失败关闭。两项完整工程测试与业务安全断言保留。
+
+PR、手动完整及 main 后置验证使用独立结果；main 连续合并保留每次独立证据。仓库内工作流可被 PR 修改，门禁不是恶意 CI 修改的绝对安全边界，治理改动需 L3 和额外人工审查。禁止用高权限 pull_request_target 执行 PR 代码。交付为 Draft PR 架构审查；合并后由负责人手动启用 main 保护，Codex 不修改管理设置或自动合并。 [完整契约及验收矩阵](CI-STRATEGY.md)

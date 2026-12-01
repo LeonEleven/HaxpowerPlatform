@@ -1,0 +1,10 @@
+[
+  {
+    "file": "apps/haxpower_v1/pyproject.toml",
+    "references": [
+      {"file": "apps/haxpower_v1/haxpower_v1/__init__.py", "pattern": "(?m)^__version__ = \"([^\"]+)\"$"},
+      {"file": "docs/PROJECT-HANDOFF.md", "pattern": "当前 App：`([^`]+)`"},
+      {"file": "docs/CI-STRATEGY.md", "pattern": "当前 App：`([^`]+)`"}
+    ]
+  }
+]

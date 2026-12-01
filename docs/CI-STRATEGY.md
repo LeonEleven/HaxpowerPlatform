@@ -1,0 +1,122 @@
+# ENG-01 CI 风险分层与合并治理
+
+2026-12-01（Asia/Shanghai）。状态：实施中，交付终点为 Draft PR 架构审查；尚未正式交付、合并或启用分支保护。项目负责人在 ENG-01 任务书和本次会话明确授权实施，顺序优先于 V1-17D。独立工程治理任务不占用 V1 业务编号。当前 App：`0.22.0`。
+
+开发基线：`7d1ced37b2882df529ae125cae59159baa06f1bf`，与任务书审查基线及当时最新 origin/main 一致。PR #36–#40 已合并，开始时无开放 PR、工作区干净。分支为 `codex/eng-01-ci-governance`。不修改正式业务实现、App 版本、B01–B12、生产数据、普通员工数量 HTTP 写入或 RELEASED；A01–A19、G01–G12 保持原验收状态。
+
+## 分类契约
+
+[分类器](../.github/ci/classify_changes.py) 只使用 Python 标准库。L1 使用 [逐文件白名单](../.github/ci/doc_paths.json)，初始登记现存 docs 普通 Markdown、根 README 和 dev/v1 README。新增 Markdown 默认 L3，登记新路径须单独审查其用途并修改治理配置，该配置修改本身是 L3。`AGENTS.md`、本文件、架构决策记录、项目决策及任何 `.github/` 配置或源码均不属于 L1。治理要求应放在这些受保护路径；不得将新机器配置或工程规则登记为普通说明。
+
+| 等级 | 可进入范围 | 必需验证 |
+| --- | --- | --- |
+| L1 Documentation | 登记路径中普通、非可执行 `100644` Markdown；删除需旧类型也安全；重命名/复制需两端路径均登记 | 分类器、门禁、文档及 Shell 反向测试（普通与 -O）、全仓 Markdown、版本字段、compileall、diff 空白检查 |
+| L2 Standard Engineering | 当前禁用，白名单为空 | 门禁无有效 L2 成功矩阵，任何 L2 均拒绝 |
+| L3 Full Engineering | App、测试、dev/v1（指定 README 除外）、工作流、治理、manifest、Git 配置、未知路径或文件类型 | L1 全部检查加两项完整工程作业 |
+
+路径混合取最高等级。符号链接、子模块、可执行 Markdown、未知状态或类型变化不能降级。NUL 分隔 raw Git diff 保留完整文件名和旧/新模式，识别新增、修改、删除、重命名、复制；重命名/复制检查源与目标。Git 无法检出重命名时作为删除加新增，仍保守分类。无效 UTF-8 文件名明确失败。
+
+PR 标题、标签、正文、commit message 和 dispatch inputs 不参与降级。L2 启用须先经架构审查：有限路径登记、真实非空测试能力、独立候选凭据、正反门禁测试和明确必需结果矩阵；不得以空 Job 或固定成功结果占位，也不开放宽泛前端白名单。
+
+## 完整差异和候选证据
+
+PR 使用事件 Base SHA、Head SHA、merge_commit_sha 与 `github.sha`，checkout 精确 SHA，完整历史。校验 HEAD、事件仓库、PR 号码、main 目标、merge ref、两位父提交严格依次等于 Base/Head。计算唯一 merge base，合并以下两个集合后分类：完整 PR 的 merge-base → Head；实际候选的 Base → candidate tree。不会只检查最后一个 commit，也不会依赖可移动 origin/main。空 PR/候选差异、浅历史、缺失对象或 SHA 不匹配直接失败。
+
+每份分类证据包含事件、仓库、PR、Base/Head/merge-base、候选 commit/tree、run ID/attempt、完整变更状态及路径、理由和 SHA-256 binding。binding 覆盖整个证据主体。同一运行的轻量、两项完整作业及最终门禁均重新核算。失败后请 Re-run all jobs；只重跑失败作业会因沿用旧 attempt 的成功凭据而被保守拒绝。凭据在测试、资源清理和证据上传全部成功后才作为 job outputs 产生。门禁不读取旧 check、其他 PR 或手动结果。
+
+## 工作流和结果矩阵
+
+[PR 工作流](../.github/workflows/v1-engineering.yml) 处理所有目标 main 的普通 PR，包含 Draft，无 paths-ignore。`classify` → `lightweight` / 条件式 `full` → `result`；最终唯一名称 **`v1-required-gate`**，`if: always()`，依赖所有验证。完整 [可复用工作流](../.github/workflows/v1-full-suite.yml) 中两项作业分别为 `isolated-install-and-migrate` 与 `opening-scale-and-restore`。
+
+| 分类 | classify | lightweight | full | 独立完整凭据 | 门禁 |
+| --- | --- | --- | --- | --- | --- |
+| L1 | success | success | skipped | 不要求 | 其余身份及绑定全部一致才成功 |
+| L3 | success | success | success | install / scale 各自 candidate + binding 均匹配 | 全部满足才成功 |
+| L2 / 未知 / 缺失 | 任意 | 任意 | 任意 | 任意 | 拒绝 |
+| 必需作业失败、跳过、取消、超时、缺失或凭据不符 | 任意 | 任意 | 任意 | 任意 | 拒绝 |
+
+[门禁代码](../.github/ci/check_gate.py) 独立核验当前事件与当前 needs 输出。完整可复用工作流的聚合结果必须成功，同时要求两个独立完成凭据，不能仅依赖聚合 success。L1 合法跳过完整作业不阻断。未使用 continue-on-error、吞异常或固定成功退出。
+
+同一 PR 使用 `v1-pr-号码` 并取消过时运行；取消不是成功证据。不同 PR 独立。人工完整验证由 [独立入口](../.github/workflows/v1-baseline.yml) 的 workflow_dispatch 触发，始终 L3，无低风险参数，结果名 `v1-manual-result`，不能满足 PR 门禁。
+
+同一文件处理 push main 后置验证：事件 before → after 覆盖一次 push 多个 commit，after 必须等于 checkout。纯登记文档轻量，高风险完整；before 全零强制 L3，缺失/非法/不可达对象或非祖先范围明确失败。空差异失败。后置结果名 `v1-baseline-result`，不能代替合并前检查。main 每次运行保留独立 run ID 分组且不取消旧运行，连续合并仍各自形成证据。未完成/取消的运行不会产生成功凭据。无自动回退、修复提交或合并。
+
+## 测试继承、隔离和安全边界
+
+保留以下入口及原业务语义：
+
+```bash
+python3 dev/v1/v1.py integration-regression
+python3 dev/v1/v1.py opening-scale
+python3 dev/v1/v1.py integration
+```
+
+完整两作业保持 ubuntu-24.04 一次性托管 Runner、90 分钟超时、contents: read、原固定 SHA 的 checkout/upload、persist-credentials: false、完整历史、run ID/attempt/作业编号派生项目名与回环端口。原有 dev/v1 资源归属、凭据、脱敏、清理逻辑不变。每项测试失败仍执行归属清理及日志上传，清理/上传失败也不颁发成功凭据。
+
+[完整编排](../.github/ci/full_suite.sh) 保留 compileall、普通与 -O 单测、Compose preflight、空站安装、重复迁移、真实 DB 回归、主数据迁移、库存/批次/权限/审批/纠错、HTTP 冒烟、旧版本升级、故障恢复、完整期初规模、持久执行尝试/安全续跑/独立逐桶对账、独立备份恢复。原 integration 组合入口不变。PR #40 的确定性排序、签核计划及明确零预期修复由开发基线完整继承，未减少断言或数据规模。
+
+[日志包装](../.github/ci/run_logged.sh) 与被调用脚本各自 `set -euo pipefail`，避免 tee 吞失败，也避免花括号内中间失败后继续运行。自动反向测试确认先打印日志再失败时整体非零、后续命令未执行。
+
+普通 PR 可修改工作流、分类器、门禁与测试本身，仓库内门禁不是对恶意 CI 修改的绝对安全边界。上述文件改动必须 L3 且由项目负责人及外部架构审查额外检查；最终需手动合并。没有使用 pull_request_target 执行未经信任代码，没有授予写 token。GitHub 不会在无法生成 merge ref 的冲突 PR 上运行普通 PR 工作流，这类 PR 须先解决冲突。
+
+## 文档检查与历史基线
+
+[文档检查器](../.github/ci/check_docs.py) 扫描当前 Git 跟踪及新增、未忽略的全部 Markdown，含历史归档，验证 UTF-8、围栏闭合、明显冲突标记/损坏内联链接/未定义显式引用、仓库相对文件及目录、中文和重复标题锚点、HTML id/name、可识别的 `#L起-L止` 和 `文件:行号`。全仓扫描能发现删除或重命名文件后留下的其他文档引用。登记版本字段以 pyproject 为事实源，见 [当前字段](../.github/ci/current_state.json)，不要求历史版本或 SHA 跟随最新 main。
+
+解析支持 ATX/setext 标题、常规内联/引用链接、转义括号、尖括号空格路径、围栏/行内代码和 HTML 注释。不作为完整 CommonMark 渲染器；不解析代码示例中的链接，不访问外站，不把外站网络状态用作 L1 门槛。裸 prose/backtick 中任意路径、动态模板、复杂嵌套链接和任意 HTML 页面语义不做推测验证；对明确 Markdown 文件链接的片段严格查验。归档链接错误优先修正必要引用，精确例外必须包含文件、行、目标、错误与理由，例外失效也失败，禁止全局忽略。初始扫描及修复结果见下方证据。
+
+## 本地命令与验收
+
+```bash
+python3 -m unittest discover -s .github/ci/tests -v
+python3 -O -m unittest discover -s .github/ci/tests -v
+python3 .github/ci/check_docs.py --baseline
+python3 .github/ci/check_docs.py
+python3 -m compileall -q .github/ci apps/haxpower_v1 dev/v1
+python3 -m unittest discover -s dev/v1 -v
+python3 -O -m unittest discover -s dev/v1 -v
+# 安装 actionlint 后在仓库根运行 actionlint（包括 reusable inputs / outputs 与 DAG 检查）。
+```
+
+分类 CLI 需要真实 GitHub 事件文件和 GITHUB_* 上下文；本地单测通过一次性 Git 仓库构造事件与候选，不伪造真实 GitHub 验收记录。
+
+| 编号 | 验收要求 | 当前证据 / 状态 |
+| --- | --- | --- |
+| CI-01 | 普通文档 L1 | 本地自动化；真实低风险 PR 待合并后 |
+| CI-02 | 混合取最高 | 本地自动化 |
+| CI-03 | 删除/重命名/链接/未知不能绕过 | 本地自动化，含复制、子模块、chmod、特殊文件名 |
+| CI-04 | 完整 PR 与候选 SHA | 本地自动化，含末次仅文档、候选树额外改动、浅历史、SHA 不符 |
+| CI-05 | 路径/锚点失效 | 本地自动化及全仓基线扫描 |
+| CI-06 | 未启用 L2 默认 L3 | 无 L2 白名单，门禁 L2 反向测试 |
+| CI-07 | 两项原完整工程成功 | 实际 GitHub Actions 待运行，不以本地静态证据替代 |
+| CI-08 | 分类异常拒绝 | 本地自动化 |
+| CI-09 | 必需失败/跳过/取消拒绝 | 本地自动化，含超时/缺失 |
+| CI-10 | L1 合法跳过 | 本地自动化；真实 PR 待验 |
+| CI-11 | PR 过时运行取消 | concurrency 已配置，真实连续 push 待验 |
+| CI-12 | 手动强制完整 | 本地反向测试及入口配置；真实 dispatch 待合并后 |
+| CI-13 | 手动/后置不替代 PR | 独立事件、名称、运行绑定与本地反向测试；真实入口待合并后 |
+| CI-14 | 资源/清理/脱敏 | 原实现未改；日志失败测试，实际两完整作业待验 |
+| CI-15 | main 保护实际生效 | 待 ENG-01 合并后由项目负责人手动配置并验收 |
+| CI-16 | 决策/证据/操作归档 | 本文及 ADR/交接归档；实际 CI 记录待补充 |
+
+实际性能：尚未测量真实 L1 PR；1–2 分钟（不含排队）仅为目标。本地测试时间不作 GitHub 性能证据。实际 run ID、候选 SHA、两作业状态及耗时在运行完成后追加，不提前记录成功。
+
+## 合并后由项目负责人启用 main 保护
+
+1. 架构审查 ENG-01 Draft PR，确认实际完整两作业及 `v1-required-gate` 成功，再由负责人手动合并。新门禁未进入 main 前不得提前设为必需导致本 PR 卡住。
+2. GitHub Settings → Branches → main 分支保护规则（或等效 Ruleset），要求通过 PR 合并。
+3. 启用 Require status checks to pass，选择唯一 `v1-required-gate`；启用 Require branches to be up to date before merging。不要把手动或后置结果登记为替代门禁。
+4. 禁止 force push 和删除 main，对管理员同样执行规则，不把管理员绕过作为日常流程。不启用自动合并。当前不强制额外审批人数，以适应单负责人和 ChatGPT 外部架构审查。
+5. 核对设置实际生效，建立真实文档 L1 PR 测量耗时；验证故意失败不能合并、过时提交需重跑、连续 push 取消旧运行。
+6. 运行手动完整入口，观察 main 文档/工程后置验证及连续合并独立证据，登记实际结果；若失败，按独立授权修复，不自动回退 main。
+
+Codex 本任务不修改分支保护、Rulesets、权限或任何仓库管理设置。CI-15 只能在负责人完成配置并核验后关闭。完成 Draft PR 后停止等待架构审查，V1-17D 继续等待独立实施授权。
+
+GitHub 语义参考：[PR 事件与 merge SHA](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)、[复用工作流及输出](https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows)。
+
+## 本地验证记录（2026-12-01）
+
+- 首次全仓文档扫描为 48 份，0 问题；无历史引用修复需求，精确例外表为空。当前字段仅核对明确登记项，历史 SHA 和版本保持不变。
+- 新治理自动化 37 项在普通及 `python3 -O` 下通过；既有 dev/v1 22 项在普通及 -O 下通过。compileall、Shell 语法、diff 空白检查通过。
+- 官方 actionlint 1.7.12 检查三份工作流语法、表达式及 reusable 依赖通过。下载归档 SHA-256 为 `8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8`，已与官方 release checksum 核对；工具仅放在 /tmp，未进入仓库。
+- 本地专用项目 `haxpower-v1-ci-202612010901-1` 的 Compose preflight 成功，Docker 29.9.3 / Compose 5.7.0。随后拉取公共镜像时，Docker Desktop 凭据助手报 WSL `UtilAcceptVsock ... accept4 failed 110` / `error getting credentials`，完整集成未执行。退出 trap 已完成归属核验和该项目资源清理。未修改 Docker/系统认证设置；不把此失败记为完整测试成功。真实完整测试以本 Draft PR 的 Actions 证据为准。
