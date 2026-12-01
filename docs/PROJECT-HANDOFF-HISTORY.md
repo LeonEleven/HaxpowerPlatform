@@ -331,3 +331,9 @@ ChatGPT 于 2026-11-29 完成复审。四项问题全部解决，未发现新增
 ENG-01 已创建 [Draft PR #41](https://github.com/LeonEleven/HaxpowerPlatform/pull/41)，首次提交 `8a908da541e1d21329b3b4135c6d96ddf215fd85`。首轮 [Actions 46675049102](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46675049102) 因 GitHub 异步 merge metadata 与权威候选不一致而分类失败，统一门禁相应失败关闭。修复、真实后续 CI、候选及耗时记录以 [CI 策略](CI-STRATEGY.md#draft-pr-与首轮真实验证) 和 PR 当前 HEAD 验收记录为准。未合并、未启用保护、未放行生产。
 
 ENG-01 真实连续 push 已自动取消旧运行 `46675421587` 和 `46675704281`，两次完整作业均 cancelled，最终门禁均 failure；没有把旧轻量成功转为完整成功。取消期间发现原日志管道子进程仍持 operation.lock，CI 包装已改为独立进程组传播信号，新增真实文件锁/忽略 TERM 的回归，40 项治理测试普通及 -O 均通过。修复提交为 `0fba4b6d714c22a30e9f6e9f4fc4cfd4cba30c53`，[真实运行 46676233868](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46676233868) 已启动。最终完整工程、取消清理及统一门禁结果以 PR #41 当前 Head 验收记录为准。
+
+## ENG-01A 临时反向验收
+
+2026-12-02（Asia/Shanghai）。本段仅用于项目负责人明确授权的真实 L1 反向验收；以下仓库内链接故意指向不存在的文件，应使轻量文档检查与统一 PR 门禁失败。该版本保持 Draft，禁止合并；后续在同一分支及 PR 删除错误链接并记录真实证据。
+
+[ENG-01A 临时验收：故意不存在的仓库文件](ENG-01A-INTENTIONALLY-MISSING-ACCEPTANCE-TARGET.md)
