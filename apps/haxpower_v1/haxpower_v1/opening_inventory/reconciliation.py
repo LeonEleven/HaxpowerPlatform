@@ -32,7 +32,7 @@ DAMAGE = "OPENING_RECONCILIATION_EVIDENCE_DAMAGED"
 OPERATION = policy.Operation.OPENING_RECONCILE
 MAX_PAGE = 100
 CATEGORIES = {
-    "BUCKETS": "buckets", "GROUPS": "group_rows", "ATTEMPTS": "attempt_rows",
+    "BUCKETS": "buckets", "GROUPS": "group_rows", "ATTEMPTS": "attempt_rows", "RECOVERIES": "recovery_rows",
     "COVERAGE": "coverage", "HANDOFFS": "handoffs", "DISPOSITIONS": "dispositions",
 }
 
@@ -407,7 +407,9 @@ def _collect(plan, control):
     eligibility = dict(state=control.state, signature_current=signature, signature_code=code,
                        initialization_complete=control.state in signoff.EXECUTION_COMPLETE)
     return dict(
-        checks=checks, details=details | {key: audit.get(key, []) for key in ("group_rows", "attempt_rows")},
+        checks=checks, details=details | {
+            key: audit.get(key, []) for key in ("group_rows", "attempt_rows", "recovery_rows")
+        },
         summary=dict(
             expected_buckets=len(expected) if expected is not None else None,
             positive_buckets=sum(Decimal(row["expected"]) > 0 for row in expected.values()) if expected is not None else None,

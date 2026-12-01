@@ -393,6 +393,38 @@ def verify_legs(company, entry_id, row, expected, by_leg, bundles, error, *, loc
         bundles.add(bundle.name)
 
 
+def verify_receipt_history(company, vouchers):
+    """Verify original receipt legs after the domain and balance readers agree on quantities."""
+    error = "OPENING_BASELINE_RECEIPT_NATIVE_LINK"
+    for voucher in sorted(vouchers):
+        entry = frappe.get_doc(ENTRY, voucher, for_update=True)
+        scope = Posting(entry.owner, None, company, entry, (), {}, {})
+        if entry.docstatus != 1 or not _entry_header(entry, scope) or not entry.items:
+            raise StockError(error)
+        detail_ids = tuple(row.name for row in entry.items)
+        posted = frappe.db.sql(
+            f"""SELECT name,voucher_detail_no,item_code,warehouse,company,serial_and_batch_bundle,
+                       CAST(actual_qty AS CHAR) actual_qty,docstatus,is_cancelled,voucher_no,voucher_type
+                FROM `tab{SLE}`
+                WHERE (voucher_type=%s AND voucher_no=%s) OR voucher_detail_no IN %s
+                FOR UPDATE""", (ENTRY, voucher, detail_ids), as_dict=True,
+        )
+        if len(posted) != len(detail_ids) or any((sle.voucher_type, sle.voucher_no) != (ENTRY, voucher) for sle in posted):
+            raise StockError(error)
+        by_leg = {(sle.voucher_detail_no, sle.warehouse): sle for sle in posted}
+        bundles = set()
+        for row in entry.items:
+            quantity = _number(row.qty)
+            leg = Leg(row.name, None, row.item_code, row.t_warehouse, row.batch_no, row.stock_uom, quantity)
+            if (
+                (row.parent, row.parenttype, row.parentfield, row.docstatus) != (voucher, ENTRY, "items", 1)
+                or quantity <= 0 or _number(row.transfer_qty) != quantity
+                or not row.batch_no or not row.t_warehouse or not _leg(row, leg)
+            ):
+                raise StockError(error)
+            verify_legs(company, voucher, row, (leg,), by_leg, bundles, error)
+
+
 def _verify_posting(scope, before, before_batch, deltas, *, allow_gl):
     links = verify_entry(scope)
     entry = scope.entry

@@ -332,13 +332,14 @@ def stock_baseline(company, locations, handoffs, *, execution=None, facts=None, 
                    if quantity and bucket.location_id != facts.transit_location} == expected_physical,
                   "OPENING_COMPANY_EXISTING_PHYSICAL_STOCK")
     expected_funding = defaultdict(Decimal)
-    effective = set()
+    effective, receipt_operations = set(), set()
     for movement in movements:
         effective.add(movement.operation)
         if execution and movement.operation in execution.operations:
             continue
         bucket = movement.bucket
         if movement.action == approval.RECEIPT and movement.quantity > 0:
+            receipt_operations.add(movement.operation)
             expected_funding[bucket.location_id, bucket.sku_id, bucket.batch_id] += movement.quantity
         elif movement.action == stock_entry.TRANSFER and movement.operation in operations:
             f.require(movement.document in transfer_documents, "OPENING_COMPANY_NATIVE_HISTORY")
@@ -369,15 +370,33 @@ def stock_baseline(company, locations, handoffs, *, execution=None, facts=None, 
     f.require({row[0] for row in native_sles} == {row[0] for row in entries}
               and not any(row[1] or row[2] or row[3] is None for row in native_sles), "OPENING_COMPANY_NATIVE_HISTORY")
     parents = {row[4] for row in entries}
+    original_entries = {row for row in entries if not execution or row[4] not in execution.parents}
+    original_parents = {row[4] for row in original_entries}
     bundles = {row[2] for row in entries}
     for doctype, expected in (("Stock Entry", parents), ("Stock Reconciliation", set())):
         rows = frappe.db.get_values(doctype, {"company": company}, "name", pluck=True, for_update=True)
         f.require(set(rows) == expected, "OPENING_COMPANY_NATIVE_HISTORY")
+    # Also find unreferenced bundles whose Company and warehouse indexes were damaged.
     company_bundles = frappe.db.sql(
         """SELECT b.name FROM `tabSerial and Batch Bundle` b LEFT JOIN tabWarehouse w ON w.name=b.warehouse
-           WHERE b.company=%s OR w.company=%s FOR UPDATE""", (company, company), pluck=True,
+           WHERE b.company=%s OR w.company=%s
+              OR (b.voucher_type=%s AND b.voucher_no IN %s) OR b.voucher_detail_no IN %s
+           FOR UPDATE""", (company, company, stock_entry.ENTRY,
+                           tuple(sorted(original_parents)) or (None,),
+                           tuple(sorted({row[5] for row in original_entries})) or (None,)), pluck=True,
     )
     f.require(set(company_bundles) == bundles, "OPENING_COMPANY_NATIVE_HISTORY")
+    if receipt_operations:
+        receipt_vouchers = set(frappe.db.get_values(
+            stock.LINK, {"operation_id": ("in", sorted(receipt_operations)), "parent_type": stock_entry.ENTRY},
+            "parent_id", pluck=True, for_update=True,
+        ))
+        f.require(receipt_vouchers and receipt_vouchers <= original_parents,
+                  "OPENING_BASELINE_RECEIPT_NATIVE_LINK")
+        try:
+            stock_entry.verify_receipt_history(company, receipt_vouchers)
+        except StockError as error:
+            raise f.Error(error.code) from None
     financial = ("GL Entry", "Payment Ledger Entry")
     f.require(not any(frappe.db.exists(
         table, {"company": company, "voucher_type": ("in", ["Stock Entry", "Stock Reconciliation"])},
@@ -415,7 +434,7 @@ def stock_baseline(company, locations, handoffs, *, execution=None, facts=None, 
     }, "name", pluck=True, for_update=True)
     f.require(not dispatched, "OPENING_COMPANY_TRANSIT_UNACCOUNTED")
     if execution:
-        entries = {row for row in entries if row[4] not in execution.parents}
+        entries = original_entries
         bins = execution.original_bins(bins)
     history_names = {row[0] for row in entries}
     timing = [(row[0], row[3]) for row in native_sles if row[0] in history_names]

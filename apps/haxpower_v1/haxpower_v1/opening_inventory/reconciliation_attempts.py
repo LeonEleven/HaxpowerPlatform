@@ -54,6 +54,7 @@ def audit(plan, progress, diagnostics):
         for receipt, group in sorted(authorized_groups.items())
     ]
     diagnostics["attempt_rows"] = []
+    diagnostics["recovery_rows"] = recovery_rows = []
     diagnostics["unresolved"] = 0
     diagnostics["evidence_counts"] = {kind: len(rows) for kind, rows in events.items()}
     terminal_checked = set()
@@ -149,10 +150,6 @@ def audit(plan, progress, diagnostics):
         if ex._group_id(owner, group) not in events[ex.GROUP]:
             ex._check_group_evidence(plans[owner][0], group, None, pairs, None)
 
-    for name, (event, _, _) in events[ex.UNCERTAIN].items():
-        require(event["status"] == "UNKNOWN", DAMAGE)
-        if digest([ex.RESOLVED, name]) not in events[ex.RESOLVED]:
-            pending += 1
     for name, (resolution, _, _) in events[ex.RESOLVED].items():
         original, _, _ = events[ex.UNCERTAIN].get(resolution["event"], ({}, None, None))
         status = resolution.get("group_status", resolution.get("status"))
@@ -163,7 +160,21 @@ def audit(plan, progress, diagnostics):
                 and (status != "COMMITTED" or ex._group_id(resolution["plan"], resolution["group"]) in events[ex.GROUP]),
                 DAMAGE)
 
-    for name, (confirmation, _, _) in events[ex.CONFIRMATION].items():
+    for name, (event, checksum, _) in events[ex.UNCERTAIN].items():
+        require(event["status"] == "UNKNOWN", DAMAGE)
+        resolution_id = digest([ex.RESOLVED, name])
+        resolution, resolution_digest, _ = events[ex.RESOLVED].get(resolution_id, (None, None, None))
+        if resolution is None:
+            pending += 1
+        recovery_rows.append(dict(
+            id=name, kind=ex.UNCERTAIN, evidence_digest=checksum, plan=event["plan"], group=event["group"],
+            actor=event["actor"], at=event["at"], status=event["status"], code=event.get("code"),
+            resolution=dict(id=resolution_id, evidence_digest=resolution_digest, at=resolution["at"],
+                            actor=resolution.get("confirmed_by", resolution["actor"]),
+                            status=resolution.get("group_status", resolution.get("status"))) if resolution else None,
+        ))
+
+    for name, (confirmation, checksum, _) in events[ex.CONFIRMATION].items():
         projection = {key: value for key, value in confirmation.items() if key not in {"id", "kind", "at"}}
         require(name == digest([ex.CONFIRMATION, projection]), DAMAGE)
         group_id = ex._group_id(confirmation["plan"], confirmation["group"])
@@ -184,13 +195,24 @@ def audit(plan, progress, diagnostics):
                 require(outcome and all(item[field] == outcome[field] for field in ("status", "confirmed_by")), DAMAGE)
             else:
                 require(item["confirmed_by"] is None, DAMAGE)
+        recovery_rows.append(dict(
+            id=name, kind=ex.CONFIRMATION, evidence_digest=checksum, plan=confirmation["plan"],
+            group=confirmation["group"], actor=confirmation["actor"], at=confirmation["at"],
+            status=confirmation["group_status"], request=confirmation["request"],
+            request_status=confirmation["request_status"], receipt=confirmation["receipt"],
+            original_actor=confirmation["original_actor"], execution_block=confirmation["execution_block"],
+        ))
+    recovery_rows.sort(key=lambda row: (row["at"], row["id"]))
     diagnostics["unresolved"] = pending
-    require(not pending, "OPENING_COMMIT_RECOVERY_REQUIRED")
-    require(progress is not None and receipts.keys() == authorized_groups.keys(), "OPENING_RECONCILIATION_GROUPS_INCOMPLETE")
     for row in diagnostics["group_rows"]:
-        entry = receipts[row["receipt"]]
+        entry = receipts.get(row["receipt"])
+        if entry is None:
+            continue
         signature, _ = signoff._sealed(signoff.DECISION, entry["signature"], company, "SIGN")
         row.update(actor=entry["actor"], signer=signature["actor"], signature=entry["signature"],
+                   executed_at=entry["at"], signed_at=signature["at"],
                    sequence=entry["sequence"], document=entry["document"], native=entry["parent"],
                    line_count=len(entry["lines"]), mapping_count=len(entry["created"]))
+    require(not pending, "OPENING_COMMIT_RECOVERY_REQUIRED")
+    require(progress is not None and receipts.keys() == authorized_groups.keys(), "OPENING_RECONCILIATION_GROUPS_INCOMPLETE")
     return True

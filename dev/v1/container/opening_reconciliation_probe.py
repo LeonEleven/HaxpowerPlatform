@@ -20,9 +20,11 @@ from haxpower_v1.access import policy
 from haxpower_v1.access.config import set_scope
 from haxpower_v1.adapters.erpnext import item, stock_entry
 from haxpower_v1.catalog.sku_persistence import IDENTIFIER
+from haxpower_v1.inventory import versions
 from haxpower_v1.inventory.guard import lock_stock_writes
 from haxpower_v1.inventory.operations import persistence as stock
 from haxpower_v1.inventory.operations.transaction import connection
+from haxpower_v1.inventory.read.facts import Facts
 from haxpower_v1.migration.formats import digest
 from haxpower_v1.opening_inventory import execution, formats as f, reconciliation as reconcile, service, signoff, store
 
@@ -116,6 +118,163 @@ def _inserted(company, table, records):
             lock_stock_writes(company)
             db.delete(table, {"name": ("in", [record["name"] for record in records])})
             db.commit()
+
+
+@contextmanager
+def _cloned(company, records):
+    def mutate(insert):
+        with connection(read_committed=True) as db:
+            lock_stock_writes(company)
+            for table, original, changes in records if insert else reversed(records):
+                if insert:
+                    columns = db.get_table_columns(table)
+                    require(set(changes) <= set(columns), f"unknown synthetic fault fields for {table}")
+                    targets = ", ".join(f"`{column}`" for column in columns)
+                    values = ", ".join("%s" if column in changes else f"`{column}`" for column in columns)
+                    db.sql(f"INSERT INTO `tab{table}` ({targets}) SELECT {values} FROM `tab{table}` WHERE name=%s",
+                           (*[changes[column] for column in columns if column in changes], original))
+                    require(db.exists(table, changes["name"]), f"synthetic source row missing for {table}")
+                else:
+                    db.delete(table, {"name": changes["name"]})
+            db.commit()
+
+    mutate(True)
+    try:
+        yield
+    finally:
+        mutate(False)
+
+
+def original_receipt_history(company, plan):
+    native = stock_entry
+    args = company, plan["id"], plan["digest"]
+    with connection(read_committed=True):
+        voucher, = frappe.db.get_values(native.ENTRY, {"company": company, "purpose": native.RECEIPT,
+                                                     "is_opening": "No"}, "name", pluck=True)
+        sle, = frappe.db.get_values(native.SLE, {"voucher_type": native.ENTRY, "voucher_no": voucher},
+                                   ("name", "voucher_detail_no", "serial_and_batch_bundle", "item_code", "warehouse"),
+                                   as_dict=True)
+        child, = frappe.db.get_values(native.BUNDLE_ROW, {"parent": sle.serial_and_batch_bundle},
+                                     ("name", "batch_no", "idx", "qty"), as_dict=True)
+        transit_bundle = frappe.db.get_value(native.SLE, {"company": company, "actual_qty": -5},
+                                             "serial_and_batch_bundle")
+
+    def quantities():
+        with connection(read_committed=True):
+            facts = Facts(company, entries=versions._entries(company=company))
+            return (facts.balances, facts.movements, facts.transfers,
+                    frappe.db.get_value("Bin", {"item_code": sle.item_code, "warehouse": sle.warehouse}, "actual_qty"),
+                    frappe.db.get_value("Batch", child.batch_no, "batch_qty"))
+
+    before = quantities()
+    snapshot = _stock_snapshot()
+
+    def blocked(label, check, code=None):
+        report = reconcile.reconcile(*args, _id())
+        result = report["checks"][check]
+        require(report["status"] == "BLOCKED" and result["status"] == "BLOCKED"
+                and (code is None or result["code"] == code), str(report["checks"]))
+        print(f"V1-17C original receipt fault {label}: {result['code']}", flush=True)
+        return report
+
+    def bundle_copy(**changes):
+        return native.BUNDLE, sle.serial_and_batch_bundle, dict(name="HP-fault-" + _id(), **changes)
+
+    copies = []
+    with connection(read_committed=True):
+        original_after = frappe.db.get_value(native.SLE, sle.name, "qty_after_transaction")
+    for direction, amount in (("Inward", 1), ("Outward", -1)):
+        bundle = bundle_copy(type_of_transaction=direction, total_qty=amount)
+        identity = bundle[2]["name"]
+        copies.extend((
+            bundle,
+            (native.BUNDLE_ROW, child.name, dict(name="HP-fault-" + _id(), parent=identity, qty=amount)),
+            (native.SLE, sle.name, dict(name="HP-fault-" + _id(), actual_qty=amount, serial_and_batch_bundle=identity,
+                                       qty_after_transaction=original_after + (1 if amount > 0 else 0))),
+        ))
+    native_link = "OPENING_BASELINE_RECEIPT_NATIVE_LINK"
+    with _cloned(company, copies):
+        require(quantities() == before, "compensating native legs changed bucket, movement, transit, Bin or Batch totals")
+        report = blocked("compensating +1/-1 Bundles and SLEs under one Detail", "inventory", native_link)
+        require(all(report["checks"][key]["status"] == "VERIFIED"
+                    for key in ("native_quantities", "domain_movements", "physical_buckets", "transit_ownership")),
+                "compensating native legs changed independent quantity checks")
+    with _change(company, native.BUNDLE_ROW, child.name, "qty", child.qty - 1), _cloned(company, [
+        (native.BUNDLE_ROW, child.name, dict(name="HP-fault-" + _id(), idx=child.idx + 1, qty=1)),
+    ]):
+        require(quantities() == before, "an extra Bundle entry changed the allocation totals")
+        blocked("same batch split across two children of one Bundle", "inventory", native_link)
+    with _cloned(company, [(native.SLE, sle.name, dict(name="HP-fault-" + _id()))]):
+        blocked("one Bundle referenced by two SLEs", "native_quantities")
+    with _change(company, native.DETAIL, sle.voucher_detail_no, "serial_and_batch_bundle", transit_bundle):
+        require(quantities() == before, "Detail pointer damaged quantity readers")
+        blocked("Detail points to the transfer Bundle", "inventory", native_link)
+    with _change(company, native.BUNDLE, sle.serial_and_batch_bundle, "voucher_detail_no", "HP-fault-missing-detail"):
+        blocked("Bundle identifies another Detail", "native_quantities")
+    with _change(company, native.SLE, sle.name, "serial_and_batch_bundle", transit_bundle):
+        blocked("SLE references the transfer Bundle", "native_quantities")
+    with _change(company, native.BUNDLE, sle.serial_and_batch_bundle, "type_of_transaction", "Outward"):
+        blocked("outward Bundle for positive receipt SLE", "native_quantities")
+    with _cloned(company, [bundle_copy(company="", warehouse="")]):
+        require(quantities() == before, "an orphan Bundle changed quantity readers")
+        blocked("unreferenced Bundle for the same Detail", "inventory", "OPENING_COMPANY_NATIVE_HISTORY")
+    require(_stock_snapshot() == snapshot and quantities() == before, "fault cleanup changed native history")
+    require(reconcile.reconcile(*args, _id())["status"] == "VERIFIED", "baseline did not recover after fault cleanup")
+
+
+def recovery_history(company, actors, plan, initial, recovered, recoverer):
+    args = company, plan["id"], plan["digest"]
+    group = recovered["receipt"]["group"]
+    with connection(read_committed=True) as db:
+        lock_stock_writes(company)
+        original, _ = signoff._sealed(signoff.DECISION, recovered["receipt"]["id"], company, execution.GROUP)
+        signature, _ = signoff._sealed(signoff.DECISION, original["signature"], company, "SIGN")
+        unknown = _id()
+        execution._seal(dict(id=unknown, kind=execution.UNCERTAIN, company=company, plan=plan["id"],
+                             digest=plan["digest"], group=group, actor=original["actor"], status="UNKNOWN",
+                             code="OPENING_COMMIT_UNKNOWN", at=signoff._stamp(signoff._now())), plan["id"])
+        db.commit()
+    group_row, = reconcile.read_report(company, initial["report"], category="GROUPS")["entries"]
+    require((group_row["executed_at"], group_row["signed_at"]) == (original["at"], signature["at"]),
+            "report omitted actual execution or signoff time")
+    blocked = reconcile.reconcile(*args, _id())
+    require(blocked["checks"]["execution_attempts"]["code"] == "OPENING_COMMIT_RECOVERY_REQUIRED", str(blocked))
+
+    def recoveries(report):
+        def read(offset):
+            return reconcile.read_report(company, report, category="RECOVERIES", offset=offset, limit=2)
+
+        total = read(0)["total"]
+        rows = []
+        for offset in range(0, total, 2):
+            page = read(offset)
+            require(page["total"] == total and 0 < len(page["entries"]) <= 2, str(page))
+            rows.extend(page["entries"])
+        require(len({row["id"] for row in rows}) == total and not read(total)["entries"], "recovery page overlap")
+        require(rows == sorted(rows, key=lambda row: (row["at"], row["id"])), "recovery page order changed")
+        return {row["id"]: row for row in rows}
+
+    pending = recoveries(blocked["id"])[unknown]
+    require(pending["status"] == "UNKNOWN" and pending["resolution"] is None, str(pending))
+    frappe.set_user(recoverer)
+    confirmation = execution.recover_group(*args, group, _id())
+    _as(actors, "reconciler")
+    settled = reconcile.reconcile(*args, _id())
+    require(settled["status"] == "VERIFIED" and settled["summary"]["unresolved_attempts"] == 0, str(settled))
+    rows = recoveries(settled["id"])
+    resolved = rows[unknown]["resolution"]
+    require(resolved["id"] == digest([execution.RESOLVED, unknown])
+            and resolved["actor"] == recoverer and resolved["status"] == "COMMITTED" and resolved["at"] >= pending["at"],
+            str(resolved))
+    with connection(read_committed=True):
+        event, checksum = signoff._sealed(signoff.DECISION, confirmation["confirmation"], company, execution.CONFIRMATION)
+    row = rows[event["id"]]
+    require((row["at"], row["actor"], row["evidence_digest"]) == (event["at"], recoverer, checksum),
+            "recovery report lost the confirmation identity, actor or timestamp")
+    require(recoveries(blocked["id"])[unknown] == pending and unknown not in recoveries(initial["report"]),
+            "subsequent recovery rewrote historical reports")
+    print(f"V1-17C recovery audit: {len(rows)} paged rows, legacy UNKNOWN and COMMITTED resolution, "
+          "actual actors/times and immutable prior reports verified.", flush=True)
 
 
 def _swap_quantities(company, rows, *, same_leaf):

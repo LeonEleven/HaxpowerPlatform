@@ -485,9 +485,15 @@ def verify_architecture(company, actors, references, confirmations, t0, earlier,
           "different request/actor, real lock race, revoked signer, disabled recoverer and damaged evidence verified.",
           flush=True)
     if hasattr(OP, "OPENING_RECONCILE"):
-        from opening_reconciliation_probe import closed
+        from opening_reconciliation_probe import closed, original_receipt_history, recovery_history
 
-        closed(company, actors, plan, count=1, zeros=0, physical=3, transit=5)
+        initial_report = closed(company, actors, plan, count=1, zeros=0, physical=3, transit=5)
+        original_receipt_history(company, plan)
+        frappe.set_user("Administrator")
+        frappe.db.set_value("User", observer, "enabled", 1)
+        frappe.db.commit()
+        _as(actors, "reconciler")
+        recovery_history(company, actors, plan, initial_report, historical, observer)
     return dict(company=company, actors=actors, plan=plan)
 
 
