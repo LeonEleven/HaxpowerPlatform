@@ -30,7 +30,7 @@ V1 合法原始收货为专项交接中的原在途提供库存。每条 Materia
 
 升级流程使用合并的 0.21.0 App 建立已完成执行的公司，在 0.22.0 迁移及重复迁移后重验封存证据和库存并独立对账。恢复流程在无库存写入的合成站保存数据库、站点配置和公私文件，将同一恢复点恢复至独立数据库，复验历史报告并新建当前对账。工程验证证据记录在任务 Draft PR 及对应 V1 engineering 日志。 [隔离演练入口](../dev/v1/container/rehearsal.py) · [对账探针](../dev/v1/container/opening_reconciliation_probe.py) · [版本锁](../dev/v1/versions.lock.json)
 
-补充探针在隔离 MariaDB 嵌入真实原始收货之后运行。探针提交同一明细下补偿的 +1 与 −1 原生事实，逐项确认库存桶、Bin、Batch、业务行净量和在途所有权相同，再核对结构层阻断。另验证重复 Bundle 引用、Detail/Bundle 与 SLE/Bundle 不一致、方向错误及未引用 Bundle。清理故障后重新对账。恢复探针从旧式 UNKNOWN 事件出发，核对恢复前后分页、确认人、签核和执行时间，以及先前报告的不可变性。 [原始收货与恢复探针](../dev/v1/container/opening_reconciliation_probe.py) · [原在途探针](../dev/v1/container/opening_native_t0_probe.py)
+补充探针在隔离 MariaDB 嵌入真实原始收货之后运行。探针提交同一明细下补偿的 +1 与 −1 原生事实，逐项确认库存桶、Bin、Batch、业务行净量和在途所有权相同。完整报告会发现库存版本的历史摘要漂移，探针另行调用公司基线读取器核实结构层也会独立阻断。另验证同一 Bundle 多出子项、重复 Bundle 引用、Detail/Bundle 与 SLE/Bundle 不一致、方向错误及未引用 Bundle。清理故障后重新对账。恢复探针从旧式 UNKNOWN 事件出发，核对恢复前后分页、确认人、签核和执行时间，以及先前报告的不可变性。 [原始收货与恢复探针](../dev/v1/container/opening_reconciliation_probe.py) · [原在途探针](../dev/v1/container/opening_native_t0_probe.py)
 
 2026-12-01 本机合成 MariaDB 11.8.9 的在途专项报告为 `26e6386c0473aca764121e66b03e695cd7aecf22564a00ac6435b43ccd2f672e`，SHA-256 为 `78811a2b31a32ad6ca29c68a4484b3cf92f432f4b2228ab4c9557eeecaac794d`。报告确认新实物 3 PC、原始合法在途 5 PC 及 `RECONCILED`。数量事务提交成功后注入 COMMIT 回包丢失，恢复和补充日志连接同时不可用。重新连接后核实唯一 COMMITTED 和七次独立 ROLLED_BACK，保留原回执。报告压缩记录 5,344 字节，持守卫至封存前约 0.785 秒。 [Draft PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38)
 

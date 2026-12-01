@@ -26,7 +26,8 @@ from haxpower_v1.inventory.operations import persistence as stock
 from haxpower_v1.inventory.operations.transaction import connection
 from haxpower_v1.inventory.read.facts import Facts
 from haxpower_v1.migration.formats import digest
-from haxpower_v1.opening_inventory import execution, formats as f, reconciliation as reconcile, service, signoff, store
+from haxpower_v1.opening_inventory import company_evidence, execution, formats as f
+from haxpower_v1.opening_inventory import reconciliation as reconcile, service, signoff, store
 
 
 def reconciler(company, actors):
@@ -158,6 +159,20 @@ def original_receipt_history(company, plan):
                                      ("name", "batch_no", "idx", "qty"), as_dict=True)
         transit_bundle = frappe.db.get_value(native.SLE, {"company": company, "actual_qty": -5},
                                              "serial_and_batch_bundle")
+        original_after = frappe.db.get_value(native.SLE, sle.name, "qty_after_transaction")
+        sealed, _ = signoff._sealed(signoff.PLAN, plan["id"], company)
+        progress = execution.verified_progress(signoff._control(company), sealed)
+    data = sealed["evidence"]
+    handoffs = {(row["handoff"]["transfer"], row["handoff"]["line"]): row["handoff"]
+                for row in data["baseline"]["handoffs"].values()}
+
+    def native_baseline():
+        with connection(read_committed=True):
+            lock_stock_writes(company)
+            return company_evidence.stock_baseline(
+                company, data["positions"], handoffs, execution=progress,
+                facts=Facts(company, entries=versions._entries(company=company)),
+            )
 
     def quantities():
         with connection(read_committed=True):
@@ -167,6 +182,7 @@ def original_receipt_history(company, plan):
                     frappe.db.get_value("Batch", child.batch_no, "batch_qty"))
 
     before = quantities()
+    require(native_baseline() == data["baseline"], "uncorrupted native receipt did not match the signed baseline")
     snapshot = _stock_snapshot()
 
     def blocked(label, check, code=None):
@@ -181,8 +197,6 @@ def original_receipt_history(company, plan):
         return native.BUNDLE, sle.serial_and_batch_bundle, dict(name="HP-fault-" + _id(), **changes)
 
     copies = []
-    with connection(read_committed=True):
-        original_after = frappe.db.get_value(native.SLE, sle.name, "qty_after_transaction")
     for direction, amount in (("Inward", 1), ("Outward", -1)):
         bundle = bundle_copy(type_of_transaction=direction, total_qty=amount)
         identity = bundle[2]["name"]
@@ -195,15 +209,23 @@ def original_receipt_history(company, plan):
     native_link = "OPENING_BASELINE_RECEIPT_NATIVE_LINK"
     with _cloned(company, copies):
         require(quantities() == before, "compensating native legs changed bucket, movement, transit, Bin or Batch totals")
-        report = blocked("compensating +1/-1 Bundles and SLEs under one Detail", "inventory", native_link)
+        # The frozen-history digest can block the full report before it reaches
+        # the baseline reader. Exercise the structural check independently too.
+        denied(f.Error, native_baseline, native_link)
+        report = blocked("compensating +1/-1 Bundles and SLEs under one Detail", "inventory_versions",
+                         "INVENTORY_QUANTITY_HISTORY_CHANGED")
         require(all(report["checks"][key]["status"] == "VERIFIED"
                     for key in ("native_quantities", "domain_movements", "physical_buckets", "transit_ownership")),
                 "compensating native legs changed independent quantity checks")
+        print(f"V1-17C unchanged bucket, Bin, Batch, business and transit totals; baseline reader: {native_link}",
+              flush=True)
     with _change(company, native.BUNDLE_ROW, child.name, "qty", child.qty - 1), _cloned(company, [
         (native.BUNDLE_ROW, child.name, dict(name="HP-fault-" + _id(), idx=child.idx + 1, qty=1)),
     ]):
         require(quantities() == before, "an extra Bundle entry changed the allocation totals")
-        blocked("same batch split across two children of one Bundle", "inventory", native_link)
+        denied(f.Error, native_baseline, native_link)
+        blocked("same batch split across two children of one Bundle", "inventory_versions",
+                "INVENTORY_QUANTITY_HISTORY_CHANGED")
     with _cloned(company, [(native.SLE, sle.name, dict(name="HP-fault-" + _id()))]):
         blocked("one Bundle referenced by two SLEs", "native_quantities")
     with _change(company, native.DETAIL, sle.voucher_detail_no, "serial_and_batch_bundle", transit_bundle):
