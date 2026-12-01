@@ -454,4 +454,4 @@ V1-17D 的架构规划仍已批准、实施仍须独立授权。本次未开始 
 | [46698109777](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46698109777) | workflow_dispatch / 1 | `54be498e47ea27b0b034efc120da21c99f9138ae` | `v1-manual-result` 成功 |
 | [46693647068](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46693647068) | push / 1 | `54be498e47ea27b0b034efc120da21c99f9138ae` | `v1-baseline-result` 成功 |
 
-`46693647068` 的 `full / isolated-install-and-migrate` 为 37 分 32 秒，`full / opening-scale-and-restore` 为 18 分 27 秒。对应最终门禁上传了本次运行的结果凭据。严格更新以及失败非 Draft PR 的实际合并阻断仍待行为验证。 [CI 策略](CI-STRATEGY.md)
+`46693647068` 的 `full / isolated-install-and-migrate` 为 37 分 32 秒，`full / opening-scale-and-restore` 为 18 分 27 秒。下载的后置门禁制品确认两项凭据的候选均为 `54be498e47ea27b0b034efc120da21c99f9138ae`，运行绑定均为 `0e913ef04ef705d08544acb97deb95eddb443df4051fef2678385c0336498169`。严格更新以及失败非 Draft PR 的实际合并阻断仍待行为验证。 [CI 策略](CI-STRATEGY.md)

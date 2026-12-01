@@ -94,17 +94,24 @@ def session():
         frappe.destroy()
 
 
-def version_check(frappe):
+def package_versions():
     import erpnext
+    import frappe
     import haxpower_v1
-    from frappe.modules.patch_handler import get_patches_from_app
 
-    versions = {app.__name__: app.__version__ for app in (frappe, erpnext, haxpower_v1)}
+    return {app.__name__: app.__version__ for app in (frappe, erpnext, haxpower_v1)}
+
+
+def version_check(frappe):
+    from frappe.modules.patch_handler import get_all_patches
+
+    versions = package_versions()
     actual = {row.app_name: row.app_version for row in
               frappe.get_single("Installed Applications").installed_applications}
     require(actual == versions and set(frappe.get_installed_apps()) == versions.keys(), "DEMO VERSION_MISMATCH")
-    for patch in get_patches_from_app("haxpower_v1"):
-        require(frappe.db.exists("Patch Log", {"patch": patch, "skipped": 0}), "DEMO VERSION_MISMATCH: pending patch")
+    applied = set(frappe.db.get_values("Patch Log", {"skipped": 0}, "patch", pluck=True))
+    require(all(patch in applied or patch.removeprefix("finally:") in applied for patch in get_all_patches()),
+            "DEMO VERSION_MISMATCH: pending patch")
     return versions
 
 
@@ -127,8 +134,9 @@ def verify_evidence(frappe, generation):
     return evidence
 
 
-def validate_ready():
+def validate_ready(generation=None):
     current = phase({"READY"})
+    require(generation is None or generation == current["generation"], "DEMO host and site generations differ")
     bench.check_bench()
     with session() as frappe:
         version_check(frappe)
@@ -136,7 +144,7 @@ def validate_ready():
 
 
 def verify_runtime():
-    bench.run(bench.PYTHON, "/opt/hp-v1/demo_site.py", "demo-check", cwd=bench.BENCH, capture=True)
+    bench.run(bench.PYTHON, "/opt/hp-v1/demo_site.py", "demo-runtime", cwd=bench.BENCH, capture=True)
 
 
 def set_phase(payload):
@@ -150,7 +158,7 @@ def set_phase(payload):
         with session() as frappe:
             version_check(frappe)
             verify_evidence(frappe, current["generation"])
-    write(JOURNAL, dict(current, phase=target))
+    write(JOURNAL, dict(current, phase=target, previous=current["phase"]))
 
 
 def install(payload):
@@ -229,6 +237,8 @@ def backup():
             write(folder / "facts.json", facts(frappe, current["generation"]))
         bench.site_command("backup", "--backup-path-db", str(folder / "site.sql.gz"),
                            "--backup-path-conf", str(folder / "site-config.json"), capture=True)
+        # Frappe may generate its backup encryption key after writing the configuration copy.
+        shutil.copyfile(ROOT / "site_config.json", folder / "site-config.json")
         for name in NAMES:
             require((folder / name).is_file() and (folder / name).stat().st_size > 0, "incomplete DEMO backup")
         with tarfile.open(fileobj=sys.stdout.buffer, mode="w|") as output:
@@ -264,9 +274,12 @@ def restore(*, baseline):
     with TemporaryDirectory(prefix="demo-restore-", dir=bench.BENCH.parent) as work:
         directory = Path(work)
         extract(directory)
+        saved_facts = read(directory / "facts.json")
+        require(saved_facts["versions"] == package_versions(), "DEMO VERSION_MISMATCH")
         with session() as frappe:
             quiescent(frappe)
-            require(read(directory / "facts.json")["versions"] == version_check(frappe), "DEMO VERSION_MISMATCH")
+            if current.get("previous") not in {"BLOCKED", "RESTORING", "BACKING_UP"}:
+                version_check(frappe)
         config_path = ROOT / "site_config.json"
         config = json.loads(config_path.read_text())
         saved = read(directory / "site-config.json")
@@ -274,7 +287,7 @@ def restore(*, baseline):
                 and set(saved) <= {"db_name", "db_type", "db_host", "db_user", "db_password", "db_port",
                                    "encryption_key", "backup_encryption_key", "hp_v1_sku_settings",
                                    "hp_v1_opening_site_config_approvers", "disable_scheduler", "mute_emails",
-                                   "developer_mode", "maintenance_mode", "pause_scheduler"},
+                                   "developer_mode", "maintenance_mode", "pause_scheduler", "installed_apps"},
                 "unsafe DEMO backup configuration")
         target = dict(saved, db_password=config["db_password"])
         write(config_path, target)
@@ -288,7 +301,7 @@ def restore(*, baseline):
             shutil.copytree(directory / name, old)
         with session() as frappe:
             result = facts(frappe, current["generation"])
-            require(result == read(directory / "facts.json"), "restored DEMO facts or permissions differ from snapshot")
+            require(result == saved_facts, "restored DEMO facts or permissions differ from snapshot")
             if baseline:
                 from demo_initialize import verify_baseline
 
@@ -313,6 +326,9 @@ def operate(action):
     if action not in {"demo-install", "demo-rebuild"} and Path(sys.executable) != bench.PYTHON:
         os.execv(bench.PYTHON, [str(bench.PYTHON), __file__, action])
     if action == "demo-check":
+        validate_ready(json.load(sys.stdin)["generation"])
+        return
+    if action == "demo-runtime":
         validate_ready()
         return
     require(bench.SECRET_MARKERS["@site-admin@"].is_file(), "DEMO commands require the local Bench backend")
@@ -347,6 +363,20 @@ def operate(action):
                 version_check(frappe)
                 verify_evidence(frappe, validate_ready_identity)
                 dispatch(json.load(sys.stdin))
+        elif action == "demo-recover-opening":
+            phase({"INITIALIZING", "RESTORING", "BLOCKED"})
+            from demo_initialize import as_account
+            from haxpower_v1.access import demo
+            from haxpower_v1.opening_inventory import execution
+
+            request = json.load(sys.stdin)
+            require(set(request) == {"plan", "digest", "group", "request_id"}, "invalid opening recovery request")
+            with session() as frappe:
+                version_check(frappe)
+                with as_account("executor"), demo.scope(demo.Capability.RECOVER):
+                    result = execution.recover_group(demo.COMPANY, request["plan"], request["digest"],
+                                                     request["group"], request["request_id"])
+            print(json.dumps(result, sort_keys=True), flush=True)
         else:
             raise ValueError("unknown DEMO site command")
 

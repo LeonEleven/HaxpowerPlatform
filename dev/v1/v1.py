@@ -259,6 +259,10 @@ class Project:
             require({key: env.get(key) for key in ("HP_V1_PROJECT", "HP_V1_SITE", "HP_V1_DB")}
                     == {"HP_V1_PROJECT": self.project, "HP_V1_SITE": self.site, "HP_V1_DB": self.database},
                     f"unexpected existing site identity for {service}")
+            if self.demo:
+                require(env == {key: self.environment[key] for key in (
+                    "HP_V1_PROJECT", "HP_V1_SITE", "HP_V1_DB", "HP_V1_WEB_PORT", "HP_V1_SOCKET_PORT",
+                )}, f"unexpected DEMO environment for {service}")
         sources = {}
         if service in RUNTIME | {"bench", "volume-init"}:
             sources["/bench"] = (f"{self.project}_bench-data", True)
@@ -310,6 +314,7 @@ class Project:
                        capture=True).split()
         containers = {}
         if ids:
+            services = set()
             for container in json.loads(self.run("container", "inspect", *ids, capture=True)):
                 labels = container["Config"]["Labels"]
                 service = labels.get("com.docker.compose.service")
@@ -318,6 +323,8 @@ class Project:
                         and labels.get("com.docker.compose.project.config_files") == str(HERE / "compose.yaml"),
                         "foreign container in Compose project")
                 self.check_container(service, container)
+                require(not self.demo or service not in services, "duplicate service in DEMO project")
+                services.add(service)
                 containers[container["Id"]] = container
         for kind, names in (("volume", VOLUMES), ("network", NETWORKS)):
             existing = self.run(kind, "ls", "--format", "{{.Name}}", capture=True).splitlines()
@@ -380,7 +387,8 @@ class Project:
                     and re.fullmatch(r"[0-9a-f]{48}\n", path.read_text()), "invalid local credential file")
 
     def pull_images(self):
-        self.dc("pull", "mariadb", "redis-cache", "redis-queue", "bench")
+        pull = ("pull", "--policy", "missing") if self.demo else ("pull",)
+        self.dc(*pull, "mariadb", "redis-cache", "redis-queue", "bench")
         for name, image in self.lock["images"].items():
             digests = json.loads(self.run("image", "inspect", image, "--format", "{{json .RepoDigests}}",
                                           capture=True))
@@ -497,7 +505,7 @@ def main():
                                            "demo"))
     parser.add_argument("demo_action", nargs="?", choices=("config", "preflight", "status", "init", "start", "stop",
                                                            "restart", "backup", "reset", "restore", "rebuild",
-                                                           "facts", "post"))
+                                                           "facts", "post", "recover-opening"))
     parser.add_argument("--confirm")
     parser.add_argument("--backup-id")
     args = parser.parse_args()
@@ -524,7 +532,7 @@ def main():
             print(error.stderr.strip(), file=sys.stderr)
         print(f"V1 {args.action} failed (exit {error.returncode})", file=sys.stderr)
         return 1
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, tarfile.TarError) as error:
         print(f"V1 {args.action} refused: {error}", file=sys.stderr)
         return 1
     return 0

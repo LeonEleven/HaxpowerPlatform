@@ -68,7 +68,7 @@ def provision(generation, passwords):
         frappe.get_doc(doctype="Warehouse Type").insert(set_name="Transit")
     company = frappe.get_doc(
         doctype="Company", company_name=COMPANY, abbr="HPD", default_currency="USD", country="United States",
-        enable_perpetual_inventory=0, enable_provisional_accounting_for_non_stock_items=0,
+        enable_perpetual_inventory=0, enable_provisional_accounting_for_non_stock_items=0, valuation_method="FIFO",
     ).insert()
     require(company.name == COMPANY, "unexpected company identity")
     parent = frappe.db.get_value("Warehouse", {
@@ -130,11 +130,14 @@ def setup_catalog():
         doc = (frappe.get_doc("UOM", unit) if existing else frappe.new_doc("UOM"))
         doc.update({"uom_name": unit, "enabled": 1, "must_be_whole_number": 1})
         doc.save()
+    group_root = frappe.db.get_value("Item Group", {"is_group": 1, "parent_item_group": ("is", "not set")})
+    if not group_root:
+        group_root = frappe.get_doc(doctype="Item Group", item_group_name="Demo Item Groups", is_group=1).insert().name
+    group = frappe.get_doc(doctype="Item Group", item_group_name="Demo Stock Items", parent_item_group=group_root).insert()
     config_path = demo.ROOT / "site_config.json"
     config = json.loads(config_path.read_text())
     config.update({
-        item.SETTINGS: {"item_group": frappe.db.get_value("Item Group", {"is_group": 0}, "name"),
-                        "uom_precision": {"PC": 0, "SET": 0}},
+        item.SETTINGS: {"item_group": group.name, "uom_precision": {"PC": 0, "SET": 0}},
         "hp_v1_opening_site_config_approvers": [demo.address("maintainer")],
         "disable_scheduler": 1, "mute_emails": 1,
     })

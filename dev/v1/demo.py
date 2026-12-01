@@ -11,6 +11,7 @@ import re
 import secrets
 import stat
 import subprocess
+import tarfile
 from uuid import uuid4
 
 from container.identity import require
@@ -62,6 +63,18 @@ def checksum(path):
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
+def archive_members(path):
+    files = {}
+    with tarfile.open(path, "r:") as archive:
+        for entry in archive:
+            require(entry.isfile() or entry.isdir(), "non-regular DEMO backup member")
+            if entry.isfile():
+                require(entry.name not in files, "duplicate DEMO backup member")
+                with archive.extractfile(entry) as stream:
+                    files[entry.name] = {"bytes": entry.size, "sha256": hashlib.file_digest(stream, "sha256").hexdigest()}
+    return files
+
+
 class Lifecycle:
     def __init__(self, project):
         self.project = project
@@ -102,7 +115,7 @@ class Lifecycle:
                 try:
                     self.check_backup(state, state["baseline"], kind="BASELINE")
                     if resource_names.get("bench", {}).get("status") == "running":
-                        self.site("check")
+                        self.site("check", payload={"generation": state["generation"]})
                         data = "READY"
                     else:
                         data = "READY_UNVERIFIED"
@@ -166,7 +179,8 @@ class Lifecycle:
                 "DEMO backup source or version differs")
         manifest = metadata["files"]
         require(set(manifest) == {"site.tar"} and manifest["site.tar"]["sha256"] == checksum(path)
-                and manifest["site.tar"]["bytes"] == path.stat().st_size, "DEMO backup integrity check failed")
+                and manifest["site.tar"]["bytes"] == path.stat().st_size
+                and archive_members(path) == metadata["members"], "DEMO backup integrity check failed")
         return path
 
     def phase(self, state, phase):
@@ -199,6 +213,7 @@ class Lifecycle:
             "source": state["source"], "baseline": state["baseline"],
             "time": datetime.now(timezone.utc).isoformat(),
             "files": {"site.tar": {"sha256": checksum(path), "bytes": path.stat().st_size}},
+            "members": archive_members(path),
         })
         self.check_backup(state, identity, kind=kind)
         print(json.dumps({"backup": identity, "type": kind, "sha256": checksum(path)}), flush=True)
@@ -252,7 +267,7 @@ class Lifecycle:
         containers, _ = self.resources()
         self.project.check_ports(containers)
         self.start_base()
-        self.site("check")
+        self.site("check", payload={"generation": state["generation"]})
         self.project.dc("--profile", "runtime", "up", "-d", "--no-deps", "--no-recreate", *RUNTIME)
         try:
             self.project.smoke()
@@ -278,16 +293,16 @@ class Lifecycle:
         prior = self.running()
         self.start_base()
         if state["phase"] == "READY":
-            self.site("check")
+            self.site("check", payload={"generation": state["generation"]})
         target = None
         if action in {"reset", "restore"}:
             kind = "BASELINE" if action == "reset" else "SNAPSHOT"
             target = self.check_backup(state, state["baseline"] if action == "reset" else backup_id, kind=kind)
         phase = "BACKING_UP" if action == "backup" else "RESTORING"
-        originally_blocked = state["phase"] == "BLOCKED"
+        originally_blocked = state["phase"] != "READY"
         try:
-            state = self.phase(state, phase)
             self.freeze()
+            state = self.phase(state, phase)
             if not originally_blocked:
                 self.make_backup(state, uuid4().hex, "SNAPSHOT")
             if action in {"reset", "restore"}:
@@ -330,7 +345,16 @@ class Lifecycle:
                 self.project.dc("--profile", "*", "stop")
                 return
             self.verify_state(state)
-            require(state["phase"] == "READY" or (state["phase"] == "BLOCKED" and action in {"reset", "restore"}),
+            if action == "recover-opening":
+                require(state["phase"] in {"INITIALIZING", "RESTORING", "BLOCKED"},
+                        "opening recovery requires fenced DEMO data")
+                self.start_base()
+                require(not set(RUNTIME) & self.running(), "stop the DEMO runtime before opening recovery")
+                self.site("recover-opening")
+                return
+            require(state["phase"] == "READY" or (
+                state["phase"] in {"BLOCKED", "RESTORING", "BACKING_UP"} and action in {"reset", "restore"}
+            ),
                     "DEMO is blocked or an operation was interrupted")
             if action in {"start", "restart"}:
                 if action == "restart":
@@ -340,4 +364,5 @@ class Lifecycle:
             elif action in {"backup", "reset", "restore", "rebuild"}:
                 self.mutate(action, state, backup_id)
             elif action in {"facts", "post"}:
+                self.site("check", payload={"generation": state["generation"]})
                 self.site(action)

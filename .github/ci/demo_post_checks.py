@@ -1,8 +1,11 @@
 """Stock workflow assertions injected only by the ephemeral DEMO acceptance job."""
 
 import json
+from contextvars import copy_context
+import os
 import sys
 import time
+from unittest.mock import patch
 from uuid import uuid4
 
 sys.path.insert(0, "/opt/hp-v1")
@@ -13,7 +16,9 @@ from demo_site import facts, guard, phase, read, session
 from identity import require
 from haxpower_v1.access import demo
 from haxpower_v1.inventory.operations.transaction import connection
+from haxpower_v1.inventory.operations.dto import StockError
 from haxpower_v1.inventory.read.facts import Facts
+from haxpower_v1.inventory.receipt import service as receipts
 from haxpower_v1.inventory.transfer import service as transfers
 
 
@@ -36,7 +41,38 @@ def run(frappe, generation):
             return
         raise ValueError("DEMO operation unexpectedly authorized")
 
+    def receive_scope():
+        with demo.scope(demo.Capability.RECEIVE):
+            pass
+
     before = facts(frappe, generation)
+    with as_account("operator"):
+        for key, value in (("HP_V1_PROJECT", "haxpower-v1-dev"), ("HP_V1_PROJECT", "haxpower-v1-ci-1-1"),
+                           ("HP_V1_PROJECT", "unknown"), ("HP_V1_SITE", "other.localhost"), ("HP_V1_DB", "other")):
+            with patch.dict(os.environ, {key: value}):
+                denied(receive_scope)
+        with patch.object(frappe.local, "site", "different.localhost"):
+            denied(receive_scope)
+        with patch.dict(frappe.conf, {"demo_mode": True}):
+            try:
+                receipts._authorize(COMPANY)
+            except StockError as error:
+                require(error.code == "RECEIPT_NOT_ENABLED", "wrong backend rejection")
+            else:
+                raise ValueError("a boolean setting enabled backend stock")
+        with demo.scope(demo.Capability.RECEIVE):
+            copied = copy_context()
+            with patch.dict(frappe.conf, {"db_host": "other"}):
+                denied(lambda: demo.authorize(COMPANY, demo.Capability.RECEIVE))
+            with patch.object(frappe.local, "db", object()):
+                denied(lambda: demo.authorize(COMPANY, demo.Capability.RECEIVE))
+        denied(lambda: copied.run(demo.authorize, COMPANY, demo.Capability.RECEIVE))
+        frappe.db.set_value("Role", demo.OP.RECEIVE.role, "disabled", 1)
+        denied(receive_scope)
+        frappe.db.rollback()
+        frappe.db.set_value("User", frappe.session.user, "enabled", 0)
+        denied(receive_scope)
+    denied(receive_scope)  # Administrator was not registered as a demonstration stock actor.
     denied(lambda: command("receipt", "all", lines=[dict(
         sku_id=sku, location_id=first, batch=batch, quantity="8", uom=unit)]))
     denied(lambda: command("transfer", "selected-operator", lines=[dict(

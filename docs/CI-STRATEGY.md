@@ -31,11 +31,11 @@ PR 使用事件 Base SHA、Head SHA 与 `github.sha`，checkout 精确 SHA，完
 | 分类 | classify | lightweight | full | 独立完整凭据 | 门禁 |
 | --- | --- | --- | --- | --- | --- |
 | L1 | success | success | skipped | 不要求 | 其余身份及绑定全部一致才成功 |
-| L3 | success | success | success | install / scale 各自 candidate + binding 均匹配 | 全部满足才成功 |
+| L3 | success | success | success | install / scale / demo 各自 candidate + binding 均匹配 | 全部满足才成功 |
 | L2 / 未知 / 缺失 | 任意 | 任意 | 任意 | 任意 | 拒绝 |
 | 必需作业失败、跳过、取消、超时、缺失或凭据不符 | 任意 | 任意 | 任意 | 任意 | 拒绝 |
 
-[门禁代码](../.github/ci/check_gate.py) 独立核验当前事件与当前 needs 输出。完整可复用工作流的聚合结果必须成功，同时要求两个独立完成凭据，不能仅依赖聚合 success。L1 合法跳过完整作业不阻断。未使用 continue-on-error、吞异常或固定成功退出。
+[门禁代码](../.github/ci/check_gate.py) 独立核验当前事件与当前 needs 输出。完整可复用工作流的聚合结果须成功，且三个完整工程作业必须分别提供与当前运行绑定的完成凭据。L1 可跳过完整作业。
 
 同一 PR 使用 `v1-pr-号码` 并取消过时运行；取消不是成功证据。不同 PR 独立。人工完整验证由 [独立入口](../.github/workflows/v1-baseline.yml) 的 workflow_dispatch 触发，始终 L3，无低风险参数，结果名 `v1-manual-result`，不能满足 PR 门禁。
 

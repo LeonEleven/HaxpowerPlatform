@@ -18,7 +18,7 @@ CI = Path(__file__).resolve().parent
 ROOT = CI.parents[1]
 sys.path.insert(0, str(ROOT / "dev/v1"))
 from container.identity import DEMO_PORTS, DEMO_PROJECT
-from demo import Lifecycle, checksum, read, write
+from demo import Lifecycle, archive_members, checksum, read, write
 from v1 import Project, check_ambient
 
 
@@ -141,7 +141,8 @@ class Suite:
                         dest.addfile(entry, source.extractfile(entry) if entry.isfile() else None)
         metadata = read(original.parent / "manifest.json")
         write(folder / "manifest.json", dict(metadata, id=identity,
-              files={"site.tar": {"sha256": checksum(invalid), "bytes": invalid.stat().st_size}}))
+              files={"site.tar": {"sha256": checksum(invalid), "bytes": invalid.stat().st_size}},
+              members=archive_members(invalid)))
         self.cli("restore", "--confirm", self.project.site, "--backup-id", identity, fail=True)
         status = json.loads(self.cli("status", capture=True))
         require(status["data"] == "BLOCKED" and not set(("web", "socketio", "worker", "scheduler")) & self.life.running(),

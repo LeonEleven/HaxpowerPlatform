@@ -93,8 +93,14 @@ class Context:
     database: object
     thread: int
     generation: str
+    lease: "Lease"
     delegated: bool = False
     transactional: bool = False
+
+
+@dataclass
+class Lease:
+    active: bool = True
 
 
 _active = ContextVar("hp_v1_demo_execution", default=None)
@@ -133,7 +139,7 @@ def _environment():
 
 
 def _verify(context, *, locked=False, operation=True):
-    if (context.thread != get_ident() or context.database is not frappe.local.db
+    if (not context.lease.active or context.thread != get_ident() or context.database is not frappe.local.db
             or context.actor != frappe.session.user):
         policy.deny()
     _environment()
@@ -147,7 +153,10 @@ def _verify(context, *, locked=False, operation=True):
     ):
         policy.deny()
     actor = policy.active_actor(locked=locked)
-    label = registry.get("users", {}).get(actor, "")
+    users = registry.get("users")
+    if not isinstance(users, dict):
+        policy.deny()
+    label = users.get(actor, "")
     expected = OPERATIONS[context.capability]
     if actor != address(label) or label not in ACCOUNTS:
         policy.deny()
@@ -186,13 +195,15 @@ def scope(capability):
     if active() or not isinstance(capability, Capability):
         policy.deny()
     _environment()
+    lease = Lease()
     context = Context(frappe.session.user, capability, frappe.local.db, get_ident(),
-                      _private_json(LIFECYCLE).get("generation"))
+                      _private_json(LIFECYCLE).get("generation"), lease)
     _verify(context)
     token = _active.set(context)
     try:
         yield
     finally:
+        lease.active = False
         _active.reset(token)
 
 
@@ -240,3 +251,26 @@ def allows_sku(sku):
     return bool(frappe.db.get_value(store.IDENTITY, {
         "source_namespace": store.pack(DATASET + "/DEMO"), "entity_type": "SKUs", "target_id": sku.name,
     }, "name", for_update=True))
+
+
+def validate_stock_configuration(company):
+    """Check current governed configuration within the stock adapter's transaction."""
+    from ..inventory.operations.dto import StockError
+    from ..opening_inventory import configuration, signoff
+
+    context = _active.get()
+    authorize(company, context.capability, locked=True)
+    site, site_errors = configuration.site_snapshot()
+    local, company_errors = configuration.company_snapshot(company)
+    errors = [*site_errors, *company_errors, *configuration.posting_conditions(site, local, signoff._now())]
+    if context.capability not in HISTORY.values():
+        for subject, observed in ((None, site), (company, local)):
+            control = signoff._control(subject)
+            if not control or not control.configuration:
+                errors.append("DEMO_CONFIG_BASELINE_MISSING")
+                continue
+            approved, _ = signoff._sealed(signoff.DECISION, control.configuration, subject, "CONFIGURATION")
+            if approved["after"] != observed or approved["policy"] != configuration.POLICY:
+                errors.append("DEMO_CONFIG_DRIFT")
+    if errors:
+        raise StockError(errors[0])
