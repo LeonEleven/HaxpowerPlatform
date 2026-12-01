@@ -239,4 +239,6 @@ V1-14 仅执行具有完整原生证据、额度和历史顺序的直接反向�
 
 ## V1-17C 独立公司对账
 
-V1-17B 已通过第二轮架构复审并合并 PR #37。项目负责人已授权 V1-17C 工程实施，继续适用既有 B10-07 和 B12。 [对账契约](V1-17C-OPENING-RECONCILIATION.md)
+V1-17A/B/C 已完成各自工程交付。V1-17C 继续适用已批准的 B10-07a 至 d 和 B12。最终架构复审提交为 `8771bc095af902d31517ec1eaba0b6e283038466`，两项完整 CI 通过。项目负责人于 2026-12-01 14:43:37（06:43:37 UTC）手动合并 PR #38，合并提交为 `82b0d5f0e9b20dfad62f75393d45724ce83e4bb2`，App 0.22.0。 [PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38) · [最终 CI 46567542243](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243) · [对账契约](V1-17C-OPENING-RECONCILIATION.md)
+
+V1-17D 独立本地持久化演示站规划已批准，工程实施仍须独立授权。生产 `RELEASED` 尚未授权。 [批准的演示站规划](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划)

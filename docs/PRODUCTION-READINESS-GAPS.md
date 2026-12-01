@@ -1,6 +1,6 @@
 # V1 生产就绪差距
 
-2026-11-29（Asia/Shanghai）更新。V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收和架构评审并合入 main。下表保留相关实验证据和正式发布关闭条件。B12 和 B10-07 补充规则已获业务批准。G01–G12 仍须核对发布候选的证据及签核。 [当前进度及工程证据](PROJECT-HANDOFF.md)
+2026-12-01（Asia/Shanghai）更新。V1-01 至 V1-15、V1-16A/B/C 和 V1-17A/B/C 已完成工程阶段验收和架构评审并合入 main。下表保留相关实验证据和正式发布关闭条件。B12 和 B10-07 补充规则已获业务批准。G01–G12 仍须核对发布候选的证据及签核。 [当前进度及工程证据](PROJECT-HANDOFF.md)
 
 [Stage 2B 报告](STAGE2B-LIGHTWEIGHT-AUDIT-REPORT.md) · [实施计划](V1-IMPLEMENTATION-PLAN.md) · [开发 Backlog](V1-DEVELOPMENT-BACKLOG.md) · [验收清单](V1-ACCEPTANCE-CHECKLIST.md)
 
@@ -56,7 +56,7 @@ App 0.17.0 提供分权、编号、首批配置、规格单位和批次版本基
 
 ## V1-16C 期初库存准备
 
-V1-16C 提供持久私有证据和可验证冻结版本。发布前须核实旧状态代码及 `product_no` 语义、实际资料映射、公司整体库位与在途覆盖、专项签核、正式入账和逐桶对账。B11 须落实正式备份及恢复。下一阶段评审 V1-17 候选拆分并单独授权实施。正式员工库存数量 HTTP 写入保持关闭。 [V1-17 需求与规划](V1-17-REQUIREMENTS.md) · [V1-17 继承约束](PROJECT-HANDOFF.md#v1-17-必须继承的约束) · [期初库存契约](V1-16C-OPENING-INVENTORY.md)
+V1-16C 提供持久私有证据和可验证冻结版本。发布前须核实旧状态代码及 `product_no` 语义、实际资料映射、公司整体库位与在途覆盖、专项签核、正式入账和逐桶对账。B11 须落实正式备份及恢复。V1-17A/B/C 已完成后续签核、受控原生入账和逐桶对账的合成工程验证。正式员工库存数量 HTTP 写入保持关闭。 [V1-17 需求与规划](V1-17-REQUIREMENTS.md) · [V1-17 继承约束](PROJECT-HANDOFF.md#v1-17-必须继承的约束) · [期初库存契约](V1-16C-OPENING-INVENTORY.md)
 
 ## V1-17A 工程证据
 
@@ -68,4 +68,6 @@ G10 和 G11 继续跟踪实际公司配置、生产 T0、原始在途、全公�
 
 ## V1-17C 独立公司对账
 
-V1-17C 的对账报告保留核查时点结果。G01–G12、实际生产配置、T0、岗位分配、容量锁窗口及放行继续验收。 [对账契约](V1-17C-OPENING-RECONCILIATION.md)
+V1-17C 合成工程验证覆盖 1,000 桶逐桶对账、原生历史完整性、不可变报告及独立恢复后全部 1,000 桶复验。恢复前后原生库存事实摘要一致。云端合成工程环境对账事务约 28.20 秒、报告约 233,436 字节，供容量与锁窗口发布测试参照。 [PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38) · [最终 CI 46567542243](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243) · [对账契约](V1-17C-OPENING-RECONCILIATION.md)
+
+G01–G12 继续按各自关闭条件验收，同时保留 A01–A19。实际生产配置、T0、岗位分配、容量和锁窗口、备份恢复（含 RPO/RTO）及正式放行仍须分别验收。生产 `RELEASED` 尚未授权，正式员工库存数量 HTTP 写入保持关闭。

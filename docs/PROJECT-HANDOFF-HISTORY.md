@@ -302,8 +302,24 @@ ChatGPT 于 2026-11-29 完成复审。四项问题全部解决，未发现新增
 
 原始旧系统资料不得加入 Git、CI 或测试夹具。开发与演示使用合成或经明确批准的非敏感派生数据，本地演示站与自动化测试站隔离。本阶段文档归档依据仓库及 GitHub 证据。 [配置和迁移](V1-16-PRODUCT-CONFIGURATION-AND-MIGRATION.md) · [主数据字段](V1-16B-MASTER-DATA-MIGRATION.md) · [库存字段](V1-16C-OPENING-INVENTORY.md)
 
+## V1-17A 实施交接快照
+
+2026-11-29（Asia/Shanghai）核对 PR #35 已合入 `4f3aaee62c66312f6e19324c1b8dc5efef60d91f`，审查 CI 46261260421 通过。V1-17A App 0.20.0 已提交 Draft PR，待工程 CI 和 ChatGPT 架构审查。隔离环境已完成 50 项 App 回归、正常及例外签核、多冻结覆盖和原生在途交接，专项流程前后数量事实一致。V1-17B 在获得独立授权后接入事务内验证和受控原生入账。 [Draft PR #36](https://github.com/LeonEleven/HaxpowerPlatform/pull/36) · [专项签核契约](V1-17A-OPENING-SIGNOFF.md)
+
+2026-11-30（Asia/Shanghai）记录第一轮架构审查。审查基线为 `c1139106d6f0c910be807148ce1bd5aefff2ea98`，完整工程 CI 46275186207 已通过。P1-01 补充缺失来源 ID 的公司级实物处置核查，P2-01 提供独立签核人的封存证据分页审阅。修复沿用 App 0.20.0 和 Draft PR #36，等待复审。后续 CI 与专项探针证据见同一 PR。 [Draft PR #36](https://github.com/LeonEleven/HaxpowerPlatform/pull/36) · [第一轮审查基线 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46275186207)
+
 ## V1-17B 合并和 V1-17C 交接
 
 2026-12-01（Asia/Shanghai）核对，V1-17B 已完成第二轮 ChatGPT 架构复审并由项目负责人合并 PR #37。最终复审提交为 `178caaa35a135f227def3b728d26807583febfc0`，完整 CI 为 `46417013805`，合并提交为 `525e3e951533aaf234c69d2d15464533bb645d36`，App 为 0.21.0。 [PR #37](https://github.com/LeonEleven/HaxpowerPlatform/pull/37) · [完整 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46417013805)
 
 已授权 V1-17C 实施独立逐桶对账。 [对账契约](V1-17C-OPENING-RECONCILIATION.md)
+
+## V1-17C 最终交付归档
+
+- **第一轮架构审查。** 开发基线为 PR #37 合并提交 `525e3e951533aaf234c69d2d15464533bb645d36`（App 0.21.0）。第一轮审查基线 `92feaae4be34e22db6dec7376d49471a071ad786` 的两项 CI 通过。审查要求补充原始收货 Detail、Bundle 与 SLE 的精确关联，以及恢复确认及历史报告审计。 [第一轮完整 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46550674328) · [PR #38 交付记录](https://github.com/LeonEleven/HaxpowerPlatform/pull/38)
+- **第二轮补充与验证。** 每条原始 Material Receipt 明细恰有一条入库 SLE。Detail 与 SLE 引用同一个 Bundle，Bundle 反向关联原凭证类型、编号及明细，批次分配的数量和方向一致。对账查找同一原凭证或明细下未被引用的 Bundle。隔离 MariaDB 向同一明细加入补偿的 +1 与 −1 SLE 及 Bundle，库存桶、Bin、Batch、业务净数量和在途事实均保持一致，对账报告与公司原始基线读取器仍分别阻断。净数量一致时仍须核查原生历史结构。恢复审计实际分页读取 14 条 `RECOVERIES` 记录，核实确认事件 ID、实际确认人、时间与结果。旧式 UNKNOWN 事件在解决前阻断。历史报告及其摘要保持不可变。 [安装迁移作业](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243/job/142370187119)
+- **最终复审、CI 与合并。** 项目负责人确认 ChatGPT 第二轮架构复审通过，最终提交为 `8771bc095af902d31517ec1eaba0b6e283038466`。GitHub 上的完整 CI `46567542243` 在同一提交通过 `isolated-install-and-migrate` 和 `opening-scale-and-restore`。项目负责人 LeonEleven 于 2026-12-01 14:43:37（06:43:37 UTC）手动合并，PR #38 状态为 Closed / Merged，合并提交为 `82b0d5f0e9b20dfad62f75393d45724ce83e4bb2`，App 为 0.22.0。 [PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38) · [最终 CI 46567542243](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243)
+- **公司级完整规模。** 261 个规格、550 个品牌 SKU、3 个仓库、7 个叶库位、1,000 个库存桶，其中 44 个明确实盘零、956 个正数桶。11 个执行组成功，共 12 个持久执行尝试、5 个恢复确认事件。全部 1,000 桶匹配。云端合成工程环境的对账事务约 28.20 秒，封存报告约 233,436 字节。正式生产容量和锁窗口仍须验收。 [规模与恢复作业](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243/job/142370186722)
+- **恢复复验。** 将同一恢复点的数据库、站点配置及公私文件恢复到独立站，重读不可变历史报告并生成新报告，全部 1,000 桶重新匹配。原生库存事实摘要在恢复前后均为 `70dc020852a295d655442ddc1461d1941d6ef9486216fc1888dc47cce06665c5`。 [规模与恢复作业](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243/job/142370186722)
+- **其他工程证据。** 29 桶混合用例包含 110,001 同桶合计，19 项持久数据库或文件故障注入均阻断。合法原始在途 5 PC 与新实物 3 PC 分别核对。已完成和部分执行的 0.21.0 计划均通过升级兼容验证，部分执行保留首组回执并安全续跑。数量及报告 COMMIT 回包丢失均验证恢复。正式员工数量 HTTP 写入保持关闭。 [安装迁移作业](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243/job/142370187119)
+- **后续交接。** V1-17D 是下一项工程任务，演示站规划已获业务批准，须独立取得实施授权。生产 `RELEASED` 尚未授权，A01–A19 和 G01–G12 继续验收。 [对账契约](V1-17C-OPENING-RECONCILIATION.md) · [当前交接](PROJECT-HANDOFF.md)
