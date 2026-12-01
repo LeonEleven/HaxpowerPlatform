@@ -411,11 +411,12 @@ class Project:
             if action == "smoke":
                 self.smoke()
                 return
-            if action in {"prepare", "new-site", "install-erpnext", "install-app", "migrate", "integration"}:
+            if action in {"prepare", "new-site", "install-erpnext", "install-app", "migrate",
+                          "integration", "integration-regression", "opening-scale"}:
                 require(not any(c["State"]["Running"] and c["Config"]["Labels"]["com.docker.compose.service"]
                                 in RUNTIME for c in containers.values()), "stop runtime before changing Bench or site")
             command = ("exec", "-T", "bench", "python", "/opt/hp-v1/bench.py")
-            if action == "integration":
+            if action in {"integration", "integration-regression"}:
                 bundle = BytesIO()
                 with tarfile.open(fileobj=bundle, mode="w") as output:
                     for name, sha in UPGRADE_BASELINES.items():
@@ -469,7 +470,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("config", "preflight", "up", "prepare", "new-site", "install-erpnext",
                                            "install-app", "migrate", "test", "check", "start", "stop",
-                                           "integration", "smoke", "ci-clean"))
+                                           "integration", "integration-regression", "opening-scale", "smoke", "ci-clean"))
     args = parser.parse_args()
     try:
         Project(options()).operate(args.action)

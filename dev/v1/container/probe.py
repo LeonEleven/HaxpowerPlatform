@@ -173,6 +173,17 @@ def main(action, site):
             from opening_signoff_probe import multi
 
             multi(site)
+        elif action == "opening-scale-seed":
+            require(PROJECT.startswith("haxpower-v1-ci-"), "opening scale seed requires a disposable project")
+            identity_evidence(site)
+            from haxpower_v1.adapters.erpnext.stock_entry import RECEIPT
+            from haxpower_v1.catalog.test_sku import make_item_group
+
+            if not frappe.db.exists("Item Group", {"is_group": 0}):
+                make_item_group("SYNTHETIC-OPENING-SCALE")
+            if not frappe.db.exists("Stock Entry Type", RECEIPT):
+                frappe.get_doc(doctype="Stock Entry Type", purpose=RECEIPT, is_standard=1).insert(set_name=RECEIPT)
+            frappe.db.commit()
         elif action in {"master-migration-review", "master-migration-scale"}:
             from migration_review_probe import run, scale
 

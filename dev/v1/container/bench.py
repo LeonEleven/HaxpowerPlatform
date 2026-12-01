@@ -321,10 +321,13 @@ def main(action):
     check_bench()
     if action == "new-site":
         create_site()
-    elif action == "integration":
-        from rehearsal import integration
+    elif action in {"integration", "integration-regression", "opening-scale"}:
+        from rehearsal import integration, opening_scale
 
-        integration()
+        if action == "opening-scale":
+            opening_scale()
+        else:
+            integration(include_scale=action == "integration")
     else:
         require(check_targets(), "create the expected site first")
         if action == "install-erpnext":

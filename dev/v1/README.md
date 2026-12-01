@@ -72,6 +72,8 @@ V1-08 App 0.9.0。在旧版本建立合成规格和审计、SKU、Item、仓库�
 
 V1-17C 在空站完成正式合成期初和 1,000 桶对账后创建第三个独立恢复站。恢复使用同一数据库备份、站点配置、公私文件和封存附件，核对原报告并生成新的对账报告。恢复站数据库以 `_restore` 独立识别。 [V1-17C 恢复契约](../../docs/V1-17C-OPENING-RECONCILIATION.md)
 
+云端 CI 分别运行 `integration-regression` 和 `opening-scale`，使用独立运行环境、数据库和证据制品。前者包含升级、小规模及 HTTP 冒烟，后者从空站执行完整规模及恢复。原 `integration` 命令继续在一次本地演练中运行两部分。
+
 ### 规格层内部维护
 
 已认证的工程调用方通过 `haxpower_v1.catalog.service` 和 `catalog.dto` 创建或编辑配置及规格。使用 `save_category`、`save_attribute`、`save_option`、`save_template`，编辑时带原记录 ID。使用 `create_specification`、`edit_specification`、`get_specification` 和 `get_specification_audit` 维护规格。属性输入按属性 ID 映射到值序列，单选和多选的元素均使用选项 ID。编辑需传读到的 `expected_revision`。维护角色由管理员分别授予 `HP V1 Product Maintain` 和 `HP V1 Parameter Maintain`。旧维护角色的分配须人工审核。

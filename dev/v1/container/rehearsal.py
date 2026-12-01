@@ -33,8 +33,7 @@ def inspect(action, target, *, payload=None):
         return json.loads(output)
     if marker := {"opening-native-t0-historical": "OPENING_LEGACY_FIXTURE=",
                   "opening-execution-upgrade": "OPENING_COMPLETED=",
-                  "opening-partial-upgrade": "OPENING_PARTIAL=",
-                  "master-migration-scale": "OPENING_SCALE_REPORT="}.get(action):
+                  "opening-partial-upgrade": "OPENING_PARTIAL="}.get(action):
         lines = output.splitlines()
         encoded, = [line.removeprefix(marker) for line in lines if line.startswith(marker)]
         print("\n".join(line for line in lines if not line.startswith(marker)), flush=True)
@@ -231,7 +230,7 @@ def rehearse_failure(fixture, previous, check_failure, *, candidate=None):
             record("consistent DB, site configuration and public/private files restored", previous)
 
 
-def integration():
+def integration(*, include_scale=True):
     require(PROJECT.startswith("haxpower-v1-ci-"), "integration requires a disposable CI project")
     require(not check_targets() and not check_targets(UPGRADE), "integration requires two empty sites")
     os.umask(0o077)
@@ -273,7 +272,32 @@ def integration():
     inspect("opening-signoff-multi", SITE)
     inspect("opening-native-t0", SITE)
     inspect("opening-execution-small", SITE)
-    fixture = inspect("master-migration-scale", SITE)
+    if include_scale:
+        rehearse_opening_scale()
+
+
+def opening_scale():
+    require(PROJECT.startswith("haxpower-v1-ci-") and not check_targets(SITE) and not check_targets(RESTORE),
+            "opening scale requires an empty disposable project")
+    os.umask(0o077)
+    install(SITE)
+    inspect("opening-scale-seed", SITE)
+    rehearse_opening_scale()
+
+
+def rehearse_opening_scale():
+    marker = "OPENING_SCALE_REPORT="
+    command = (PYTHON, "/opt/hp-v1/probe.py", "master-migration-scale", SITE)
+    fixtures = []
+    with subprocess.Popen(command, cwd=SITES, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) as process:
+        for line in process.stdout:
+            if line.startswith(marker):
+                fixtures.append(json.loads(line.removeprefix(marker)))
+            else:
+                print(redact(line), end="", flush=True)
+        if code := process.wait():
+            raise subprocess.CalledProcessError(code, command)
+    fixture, = fixtures
     rehearse_opening_restore(fixture)
 
 
