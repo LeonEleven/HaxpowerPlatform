@@ -216,8 +216,14 @@ def _review_choices(details):
 
 
 def _count_rows(rows):
+    def stock_order(entry):
+        bucket = entry[1]["bucket"]
+        return (bucket["product"], bucket["brand"] or "", bucket["location_name"],
+                bucket["batch_key"], bucket["sku_code"])
+
     values = []
-    for index, (key, item) in enumerate(rows.items()):
+    # Count row keys include generated IDs and do not define the fixture order.
+    for index, (key, item) in enumerate(sorted(rows.items(), key=stock_order)):
         bucket = item["bucket"]
         values.append(dict(row_key=key, sku_code=bucket["sku_code"], location_id=bucket["location"],
                            batch_type=bucket["batch"]["mode"], batch_no=bucket["batch"].get("batchNo"),
@@ -289,6 +295,16 @@ def run(site, *, dataset=None, scale=False, with_signoff=False, preparation_only
             entries[0]["counter"] = " Synthetic physical counter "
         if not scale:
             sample = entries[0]
+            if execute_small:
+                no_batch = [row for row in entries if row["batch_type"] == "NO_BATCH"]
+                if partial:
+                    # Keep the upgrade regression reproducible: the 3 PC discovery fills a counted zero bucket.
+                    sample = no_batch[0]
+                    entries[0]["actual"], sample["actual"] = sample["actual"], entries[0]["actual"]
+                else:
+                    # Keep the full exercise's NO_BATCH discovery in a new bucket.
+                    occupied = {(row["sku_code"], row["location_id"]) for row in no_batch}
+                    sample = next(row for row in entries if (row["sku_code"], row["location_id"]) not in occupied)
             for qty, code in (("-1", "STOCK_QUANTITY_SIGN"), ("100001", "STOCK_QUANTITY_LIMIT"),
                               ("1.25", "STOCK_QUANTITY_PRECISION")):
                 invalid = _count_book(state, "BLIND", [dict(sample, actual=qty)])
