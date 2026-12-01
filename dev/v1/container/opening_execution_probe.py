@@ -194,6 +194,8 @@ def small(company, actors, plan, stored, *, partial=False):
     from haxpower_v1.inventory.read.service import inventory_data
 
     data = stored["evidence"]
+    bucket_count = len(data["buckets"])
+    zero_count = sum(Decimal(bucket["total"]) == 0 for bucket in data["buckets"].values())
     large_key, = [key for key, row in data["buckets"].items() if row["total"] == "110001"]
     first, = [identity for identity, group in data["groups"].items() if large_key in group["buckets"]]
     unit, = [unit for unit in data["groups"][first]["units"] if large_key in unit["buckets"]]
@@ -208,7 +210,7 @@ def small(company, actors, plan, stored, *, partial=False):
     if partial:
         result = execution.execute_group(*args, first, request)
         return dict(company=company, actors=actors, plan=plan, first=first, request=request, receipt=result,
-                    remaining=remaining, buckets=len(data["buckets"]))
+                    remaining=remaining, buckets=bucket_count, zeros=zero_count)
     before = _stock_snapshot()
     post_opening = execution.receipt.post_opening
 
@@ -334,7 +336,7 @@ def small(company, actors, plan, stored, *, partial=False):
     from opening_reconciliation_probe import closed, query_opening
 
     query_opening(company, data, len(moves))
-    closed(company, actors, plan, count=len(data["buckets"]), zeros=2, full=True)
+    closed(company, actors, plan, count=bucket_count, zeros=zero_count, full=True)
     print("Opening mixed: 110001 large bucket, two real batches plus NO_BATCH, 13 rollback and side-effect "
           "probes passed, same-T0 continuation and employee ledger verified.", flush=True)
 
@@ -350,4 +352,4 @@ def resume_upgraded(fixture):
     for group in fixture["remaining"]:
         result = execution.execute_group(*args, group, _id())
     require(result["status"] == execution.COMPLETE, "upgrade did not safely resume the original plan")
-    closed(company, actors, plan, count=fixture["buckets"], zeros=2)
+    closed(company, actors, plan, count=fixture["buckets"], zeros=fixture["zeros"])
