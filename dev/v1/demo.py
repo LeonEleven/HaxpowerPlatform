@@ -191,6 +191,7 @@ class Lifecycle:
 
     def blocked(self, state):
         write(self.journal, dict(state, phase="BLOCKED"))
+        self.resources()
         try:
             self.site("phase", payload={"generation": state["generation"], "phase": "BLOCKED"})
         except (OSError, subprocess.CalledProcessError):

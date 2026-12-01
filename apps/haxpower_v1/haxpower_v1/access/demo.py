@@ -245,7 +245,9 @@ def allows_sku(sku):
     from ..migration import store
 
     context = _active.get()
-    if context is None or context.capability not in STOCK | set(HISTORY.values()) | {Capability.CORRECTION}:
+    if context is None or context.capability not in STOCK | set(HISTORY.values()) | {
+        Capability.OPENING, Capability.CORRECTION,
+    }:
         return False
     authorize(COMPANY, context.capability, locked=True)
     return bool(frappe.db.get_value(store.IDENTITY, {

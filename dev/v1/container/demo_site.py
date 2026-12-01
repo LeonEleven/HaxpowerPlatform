@@ -172,6 +172,8 @@ def install_site():
     if not bench.BENCH.exists():
         bench.prepare()
     bench.create_site()
+    for setting in ("mute_emails", "disable_scheduler"):
+        bench.site_command("set-config", setting, "1", "--parse", capture=True)
     bench.site_command("install-app", "erpnext", capture=True)
     bench.site_command("install-app", "haxpower_v1", capture=True)
     bench.site_command("migrate", "--skip-search-index", capture=True)

@@ -446,10 +446,10 @@ V1-17D 的架构规划仍已批准、实施仍须独立授权。本次未开始 
 
 2026-12-02（Asia/Shanghai）重新核对 GitHub Actions。五条指定运行均完成并成功。完整运行的两项重型作业均在执行、资源清理及脱敏上传后签发收据。L1 两项运行均跳过重型作业，并在轻量检查后通过对应门禁。
 
-| 运行 | 事件 / attempt | 运行 Head | 最终检查 |
+| 运行 | 事件 / attempt | 门禁实际候选 | 最终检查 |
 | --- | --- | --- | --- |
-| [46677076736](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46677076736) | pull_request / 2 | `500e7c1abb57dc01d8c76e585f1f396e568a4e38` | `v1-required-gate` 成功 |
-| [46700056328](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46700056328) | pull_request / 1 | `b0f274a593f893cc44fb767ddd013c5133f34aa8` | `v1-required-gate` 成功 |
+| [46677076736](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46677076736) | pull_request / 2 | `64b4201b9698007b69eb9411a1b9fe41cfc888b8` | `v1-required-gate` 成功 |
+| [46700056328](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46700056328) | pull_request / 1 | `f832821ca114c558843f64020ae6adf9afe0df5e` | `v1-required-gate` 成功 |
 | [46705496917](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46705496917) | push / 1 | `01dc0bd951d995b1ea87a58143be054c4928c2f5` | `v1-baseline-result` 成功 |
 | [46698109777](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46698109777) | workflow_dispatch / 1 | `54be498e47ea27b0b034efc120da21c99f9138ae` | `v1-manual-result` 成功 |
 | [46693647068](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46693647068) | push / 1 | `54be498e47ea27b0b034efc120da21c99f9138ae` | `v1-baseline-result` 成功 |
