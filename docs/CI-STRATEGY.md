@@ -6,7 +6,7 @@
 
 ## 分类契约
 
-[分类器](../.github/ci/classify_changes.py) 只使用 Python 标准库。L1 使用 [逐文件白名单](../.github/ci/doc_paths.json)，初始登记现存 docs 普通 Markdown、根 README 和 dev/v1 README。新增 Markdown 默认 L3，登记新路径须单独审查其用途并修改治理配置，该配置修改本身是 L3。`AGENTS.md`、本文件、架构决策记录、项目决策及任何 `.github/` 配置或源码均不属于 L1。治理要求应放在这些受保护路径；不得将新机器配置或工程规则登记为普通说明。
+[分类器](../.github/ci/classify_changes.py) 只使用 Python 标准库。L1 使用 [逐文件白名单](../.github/ci/doc_paths.json)，初始登记现存 docs 普通 Markdown、根 README 和 dev/v1 README。新增 Markdown 默认 L3，登记新路径仍受 docs/ 或两个指定 README 的硬性位置约束，不能把 App 或 .github 下的 Markdown 加入白名单降级；须单独审查其用途并修改治理配置，该配置修改本身是 L3。`AGENTS.md`、本文件、架构决策记录、项目决策及任何 `.github/` 配置或源码均不属于 L1。治理要求应放在这些受保护路径；不得将新机器配置或工程规则登记为普通说明。
 
 | 等级 | 可进入范围 | 必需验证 |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ GitHub 语义参考：[PR 事件与 merge SHA](https://docs.github.com/en/action
 ## 本地验证记录（2026-12-01）
 
 - 首次全仓文档扫描为 48 份，0 问题；无历史引用修复需求，精确例外表为空。当前字段仅核对明确登记项，历史 SHA 和版本保持不变。
-- 新治理自动化 40 项在普通及 `python3 -O` 下通过；既有 dev/v1 22 项在普通及 -O 下通过。compileall、Shell 语法、diff 空白检查通过。
+- 新治理自动化 41 项在普通及 `python3 -O` 下通过；既有 dev/v1 22 项在普通及 -O 下通过。compileall、Shell 语法、diff 空白检查通过。
 - 官方 actionlint 1.7.12 检查三份工作流语法、表达式及 reusable 依赖通过。下载归档 SHA-256 为 `8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8`，已与官方 release checksum 核对；工具仅放在 /tmp，未进入仓库。
 - 本地专用项目 `haxpower-v1-ci-202612010901-1` 的 Compose preflight 成功，Docker 29.9.3 / Compose 5.7.0。随后拉取公共镜像时，Docker Desktop 凭据助手报 WSL `UtilAcceptVsock ... accept4 failed 110` / `error getting credentials`，完整集成未执行。退出 trap 已完成归属核验和该项目资源清理。未修改 Docker/系统认证设置；不把此失败记为完整测试成功。真实完整测试以本 Draft PR 的 Actions 证据为准。
 
@@ -136,3 +136,5 @@ GitHub 语义参考：[PR 事件与 merge SHA](https://docs.github.com/en/action
 ### 修复后候选与验收归档入口
 
 取消包装修复提交 `0fba4b6d714c22a30e9f6e9f4fc4cfd4cba30c53` 对应 [运行 46676233868](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46676233868)。本次补充文档把 CI-08/09/11 已观察的失败关闭及自动取消证据写入矩阵，并作为同 PR 新提交，验证修复后的旧运行取消清理及新 Head 重新执行。所有成功仅归属其实际候选；该运行启动不等于完整工程通过。最终实际 Head、候选、run/作业 ID、结论、耗时和取消清理结果统一记录在 [PR #41](https://github.com/LeonEleven/HaxpowerPlatform/pull/41) 描述及对应 Actions 制品中，避免文档自引用 SHA 导致错误转用旧结果。
+
+实际取消 46676233868 继续暴露 Actions 最外层临时 Shell 未将信号传入包装，清理仍失败且门禁 failure；不能把仅本地的进程组测试写成云端修复完成。完整工作流的日志命令改为 `exec` 替换 Actions 外层 Shell，取消测试同步模拟该外层 Shell 后再验证文件锁释放。保留失败记录，并在后续真实取消运行复验。白名单另加硬性目录边界测试，即使误登记 App/.github/dev 下其他 Markdown 也不能进入 L1。

@@ -58,7 +58,8 @@ def low_risk(change, allowlist):
         return False
     for path in change["paths"]:
         p = PurePosixPath(path)
-        if (path in GOVERNANCE or path not in allowlist or p.suffix != ".md" or str(p) != path
+        allowed_location = path in {"README.md", "dev/v1/README.md"} or path.startswith("docs/")
+        if (not allowed_location or path in GOVERNANCE or path not in allowlist or p.suffix != ".md" or str(p) != path
                 or any(part in {".", ".."} for part in p.parts)):
             return False
     return True

@@ -136,6 +136,13 @@ class Repository(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertFalse(low_risk(dict(status='A', paths=[path], old_mode='000000', new_mode='100644'), self.allow))
 
+    def test_allowlist_cannot_expand_beyond_documentation_locations(self):
+        for path in [".github/policy.md", "apps/haxpower_v1/notes.md", "dev/v1/tool.md",
+                     "frontend/notes.md", "docs/../.github/policy.md", "docs/CI-STRATEGY.md"]:
+            change = dict(status="A", paths=[path], old_mode="000000", new_mode="100644")
+            with self.subTest(path=path):
+                self.assertFalse(low_risk(change, {path}))
+
     def test_mismatched_sha_and_parents_fail(self):
         self.write('README.md', '# New\n')
         self.save('docs')
@@ -398,7 +405,9 @@ class Shell(unittest.TestCase):
                         + ("signal.signal(signal.SIGTERM, signal.SIG_IGN); " if ignore_term else "")
                         + "guard = open(sys.argv[1], 'w'); fcntl.flock(guard, fcntl.LOCK_EX); "
                         "print('LOCKED', flush=True); time.sleep(60)")
-                proc = subprocess.Popen(["bash", str(CI / "run_logged.sh"), str(Path(directory) / "cancel.log"),
+                proc = subprocess.Popen(["bash", "--noprofile", "--norc", "-e", "-o", "pipefail",
+                                         "-c", 'exec bash "$@"', "action-step",
+                                         str(CI / "run_logged.sh"), str(Path(directory) / "cancel.log"),
                                          "bash", "-euo", "pipefail", "-c", '"$@"; echo UNEXPECTED', "test",
                                          sys.executable, "-u", "-c", code, lock], stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, text=True)

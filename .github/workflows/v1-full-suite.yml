@@ -51,16 +51,16 @@ jobs:
       - name: Static checks and isolated Compose preflight
         env:
           DIFF_BASE: ${{ steps.candidate.outputs.base }}
-        run: bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/preflight.log" bash .github/ci/full_suite.sh preflight
+        run: exec bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/preflight.log" bash .github/ci/full_suite.sh preflight
 
       - name: Run isolated engineering suite
-        run: bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/integration.log" bash .github/ci/full_suite.sh suite
+        run: exec bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/integration.log" bash .github/ci/full_suite.sh suite
 
       - name: Remove resources owned by this run
         if: always()
         run: |
           mkdir -p "$RUNNER_TEMP/hp-v1-evidence"
-          bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/cleanup.log" bash .github/ci/full_suite.sh cleanup
+          exec bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/cleanup.log" bash .github/ci/full_suite.sh cleanup
 
       - name: Upload redacted engineering evidence
         if: always()
@@ -110,16 +110,16 @@ jobs:
       - name: Static checks and isolated Compose preflight
         env:
           DIFF_BASE: ${{ steps.candidate.outputs.base }}
-        run: bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/preflight.log" bash .github/ci/full_suite.sh preflight
+        run: exec bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/preflight.log" bash .github/ci/full_suite.sh preflight
 
       - name: Run isolated engineering suite
-        run: bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/integration.log" bash .github/ci/full_suite.sh suite
+        run: exec bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/integration.log" bash .github/ci/full_suite.sh suite
 
       - name: Remove resources owned by this run
         if: always()
         run: |
           mkdir -p "$RUNNER_TEMP/hp-v1-evidence"
-          bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/cleanup.log" bash .github/ci/full_suite.sh cleanup
+          exec bash .github/ci/run_logged.sh "$RUNNER_TEMP/hp-v1-evidence/cleanup.log" bash .github/ci/full_suite.sh cleanup
 
       - name: Upload redacted engineering evidence
         if: always()
