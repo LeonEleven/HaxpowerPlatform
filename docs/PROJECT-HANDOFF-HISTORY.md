@@ -327,3 +327,5 @@ ChatGPT 于 2026-11-29 完成复审。四项问题全部解决，未发现新增
 ## ENG-01 开发基线与授权归档
 
 2026-12-01（Asia/Shanghai），任务书基线与实际 origin/main 均为 `7d1ced37b2882df529ae125cae59159baa06f1bf`，PR #39/#40 已合并，App 0.22.0。开始时工作区干净、无开放 PR；从该 main 创建 `codex/eng-01-ci-governance`。负责人明确授权 ENG-01 优先于 V1-17D。当前实施中，终点为 Draft PR 架构审查，未正式交付。此前 V1-17C 归档中“下一项 V1-17D”保留当时语境，最新顺序以本记录和当前交接为准。 [CI 策略与验收](CI-STRATEGY.md) · [当前交接](PROJECT-HANDOFF.md)
+
+ENG-01 已创建 [Draft PR #41](https://github.com/LeonEleven/HaxpowerPlatform/pull/41)，首次提交 `8a908da541e1d21329b3b4135c6d96ddf215fd85`。首轮 [Actions 46675049102](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46675049102) 因 GitHub 异步 merge metadata 与权威候选不一致而分类失败，统一门禁相应失败关闭。修复、真实后续 CI、候选及耗时记录以 [CI 策略](CI-STRATEGY.md#draft-pr-与首轮真实验证) 和 PR 当前 HEAD 验收记录为准。未合并、未启用保护、未放行生产。

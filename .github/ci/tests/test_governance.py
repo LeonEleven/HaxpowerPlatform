@@ -148,9 +148,22 @@ class Repository(unittest.TestCase):
         bad_env = dict(env, GITHUB_SHA=self.base)
         with self.assertRaises(ValueError):
             classify(self.root, 'pull_request', event, bad_env, self.allow)
-        event['pull_request']['merge_commit_sha'] = self.base
+        event['pull_request']['merge_commit_sha'] = 'invalid'
         with self.assertRaises(ValueError):
             classify(self.root, 'pull_request', event, env, self.allow)
+
+    def test_async_merge_metadata_does_not_override_pinned_candidate(self):
+        self.write("README.md", "# New\n")
+        self.save("docs")
+        event, env = self.candidate()
+        for metadata in [None, self.base]:
+            event["pull_request"]["merge_commit_sha"] = metadata
+            evidence = classify(self.root, "pull_request", event, env, self.allow)
+            self.assertEqual(evidence["risk"], "L1")
+            self.assertEqual(evidence["context"]["candidate"], env["GITHUB_SHA"])
+            self.assertEqual(evidence["context"]["advisory_merge_commit_sha"], metadata)
+            with self.assertRaises(ValueError):
+                classify(self.root, "pull_request", event, dict(env, GITHUB_SHA=self.base), self.allow)
 
     def test_candidate_tree_separately_checked(self):
         self.write('README.md', '# New\n')

@@ -20,7 +20,7 @@ PR 标题、标签、正文、commit message 和 dispatch inputs 不参与降级
 
 ## 完整差异和候选证据
 
-PR 使用事件 Base SHA、Head SHA、merge_commit_sha 与 `github.sha`，checkout 精确 SHA，完整历史。校验 HEAD、事件仓库、PR 号码、main 目标、merge ref、两位父提交严格依次等于 Base/Head。计算唯一 merge base，合并以下两个集合后分类：完整 PR 的 merge-base → Head；实际候选的 Base → candidate tree。不会只检查最后一个 commit，也不会依赖可移动 origin/main。空 PR/候选差异、浅历史、缺失对象或 SHA 不匹配直接失败。
+PR 使用事件 Base SHA、Head SHA 与 `github.sha`，checkout 精确 SHA，完整历史。校验 HEAD、事件仓库、PR 号码、main 目标、merge ref、两位父提交严格依次等于 Base/Head。计算唯一 merge base，合并以下两个集合后分类：完整 PR 的 merge-base → Head；实际候选的 Base → candidate tree。不会只检查最后一个 commit，也不会依赖可移动 origin/main。事件快照中的 `pull_request.merge_commit_sha` 由 GitHub 异步计算，可能为 null 或旧值，作为 advisory 审计字段保存，不代替 `github.sha` 或候选双亲核验。空 PR/候选差异、浅历史、缺失对象或 SHA 不匹配直接失败。
 
 每份分类证据包含事件、仓库、PR、Base/Head/merge-base、候选 commit/tree、run ID/attempt、完整变更状态及路径、理由和 SHA-256 binding。binding 覆盖整个证据主体。同一运行的轻量、两项完整作业及最终门禁均重新核算。失败后请 Re-run all jobs；只重跑失败作业会因沿用旧 attempt 的成功凭据而被保守拒绝。凭据在测试、资源清理和证据上传全部成功后才作为 job outputs 产生。门禁不读取旧 check、其他 PR 或手动结果。
 
@@ -117,6 +117,12 @@ GitHub 语义参考：[PR 事件与 merge SHA](https://docs.github.com/en/action
 ## 本地验证记录（2026-12-01）
 
 - 首次全仓文档扫描为 48 份，0 问题；无历史引用修复需求，精确例外表为空。当前字段仅核对明确登记项，历史 SHA 和版本保持不变。
-- 新治理自动化 37 项在普通及 `python3 -O` 下通过；既有 dev/v1 22 项在普通及 -O 下通过。compileall、Shell 语法、diff 空白检查通过。
+- 新治理自动化 38 项在普通及 `python3 -O` 下通过；既有 dev/v1 22 项在普通及 -O 下通过。compileall、Shell 语法、diff 空白检查通过。
 - 官方 actionlint 1.7.12 检查三份工作流语法、表达式及 reusable 依赖通过。下载归档 SHA-256 为 `8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8`，已与官方 release checksum 核对；工具仅放在 /tmp，未进入仓库。
 - 本地专用项目 `haxpower-v1-ci-202612010901-1` 的 Compose preflight 成功，Docker 29.9.3 / Compose 5.7.0。随后拉取公共镜像时，Docker Desktop 凭据助手报 WSL `UtilAcceptVsock ... accept4 failed 110` / `error getting credentials`，完整集成未执行。退出 trap 已完成归属核验和该项目资源清理。未修改 Docker/系统认证设置；不把此失败记为完整测试成功。真实完整测试以本 Draft PR 的 Actions 证据为准。
+
+## Draft PR 与首轮真实验证
+
+[ENG-01 Draft PR #41](https://github.com/LeonEleven/HaxpowerPlatform/pull/41)，目标 main，保持 Draft，等待架构审查。首轮 [Actions 46675049102](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46675049102) 在提交 `8a908da541e1d21329b3b4135c6d96ddf215fd85`、实际候选 `d18394089f04cf0d8606ec25e38eaba002cb2301` 上因事件快照 merge metadata 与候选不一致而失败。classify 和 `v1-required-gate` 均为 failure，lightweight/full 均 skipped，未错误放行；它是 CI-08 的真实失败关闭证据，不是完整工程通过证据。
+
+同分支修复以当前运行 `github.sha == HEAD` 和精确 Base/Head 双亲为权威，异步 merge metadata 只审计，新增 null/旧值与实际候选不匹配的正反回归。[GitHub 异步 mergeability 说明](https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request)。最终候选、run ID、作业结果与耗时以 PR #41 描述及当前 HEAD 的 Actions 制品为持续验收记录；本文件不把旧提交结果转用为新提交成功证据。尚待完成的实际完整作业以该记录为准。

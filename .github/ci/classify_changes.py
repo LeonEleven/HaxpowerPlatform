@@ -88,7 +88,13 @@ def classify(root, event_name, event, env, allowlist):
         base, head = commit(root, pr["base"]["sha"]), commit(root, pr["head"]["sha"])
         parents = git(root, "show", "-s", "--format=%P", candidate).decode().split()
         require(parents == [base, head], "candidate parents differ from event base/head")
-        require(pr.get("merge_commit_sha") == candidate, "event merge candidate SHA mismatch")
+        metadata_sha = pr.get("merge_commit_sha")
+        require(metadata_sha is None or (isinstance(metadata_sha, str) and SHA.fullmatch(metadata_sha)),
+                "invalid advisory merge metadata SHA")
+        # GitHub computes mergeability asynchronously. The webhook snapshot may
+        # contain null/old merge metadata; GITHUB_SHA and verified parents pin the
+        # actual candidate. Never fetch a mutable PR ref or use metadata as checkout.
+        context["advisory_merge_commit_sha"] = metadata_sha
         bases = git(root, "merge-base", "--all", base, head).decode().split()
         require(len(bases) == 1, "ambiguous or missing PR merge base")
         context.update(base=base, head=head, merge_base=bases[0], pr=number)

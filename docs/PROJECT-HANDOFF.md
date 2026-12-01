@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-**2026-12-01 ENG-01 开发快照。** 已核对 main 基线 `7d1ced37b2882df529ae125cae59159baa06f1bf`，PR #39/#40 已合并，当前 App：`0.22.0`。ENG-01 已获独立实施授权，优先于 V1-17D；当前为开发及 Draft PR 架构审查准备阶段，尚未正式交付。验收、实际 CI 和合并后待办见 [CI 策略](CI-STRATEGY.md)。此前快照与历史 SHA 保留原意。
+**2026-12-01 ENG-01 开发快照。** 已核对 main 基线 `7d1ced37b2882df529ae125cae59159baa06f1bf`，PR #39/#40 已合并，当前 App：`0.22.0`。ENG-01 已获独立实施授权，优先于 V1-17D；当前为 [Draft PR #41](https://github.com/LeonEleven/HaxpowerPlatform/pull/41) 架构审查准备及实际 CI 验证阶段，尚未正式交付。验收、实际 CI 和合并后待办见 [CI 策略](CI-STRATEGY.md)。此前快照与历史 SHA 保留原意。
 
 **2026-12-01（Asia/Shanghai）核对。** V1-17A/B/C 均已完成工程交付并分别合入 PR #36、#37、#38。当前 main 为 `82b0d5f0e9b20dfad62f75393d45724ce83e4bb2`，App 0.22.0。V1-17C 最终架构复审提交为 `8771bc095af902d31517ec1eaba0b6e283038466`，完整 CI 的 `isolated-install-and-migrate` 和 `opening-scale-and-restore` 均通过。项目负责人 LeonEleven 于 14:43:37（06:43:37 UTC）手动合并 PR #38，状态为 Closed / Merged。独立恢复前后均匹配全部 1,000 桶。 [PR #38](https://github.com/LeonEleven/HaxpowerPlatform/pull/38) · [最终 CI 46567542243](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46567542243) · [V1-17C 最终交付归档](PROJECT-HANDOFF-HISTORY.md#v1-17c-最终交付归档)
 
