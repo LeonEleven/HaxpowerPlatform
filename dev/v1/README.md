@@ -299,11 +299,13 @@ PR #33 审查补充仍为 0.19.0。盘点第 2 版由当前任务导出并核对
 
 ## ENG-01 分层 CI 与门禁
 
-[CI 策略](../../docs/CI-STRATEGY.md) 规定完整 PR 及实际候选 SHA 分类。只有登记的普通文档进入 L1；本 README 可为 L1，dev/v1 的源码、测试和编排均为 L3。L2 暂不启用。PR 最终检查为 `v1-required-gate`。手动完整入口和 main 后置结果独立，不能替代 PR 门禁。
+ENG-01 和 ENG-01A 已完成，项目负责人已手动合并 PR #41、#42 并启用 main 分支保护。唯一必需检查为 `v1-required-gate`。手动完整入口和 main 后置结果各自独立，PR 合并以必需门禁为准。 [CI 策略](../../docs/CI-STRATEGY.md) · [最终运行证据](../../docs/PROJECT-HANDOFF-HISTORY.md#eng-01-最终运行证据)
 
-两项完整作业迁入 [可复用工作流](../../.github/workflows/v1-full-suite.yml)，仍执行 `integration-regression` 与 `opening-scale`，本地组合入口 `integration` 保持原义。保留原固定 Action SHA、一次性 Runner、90 分钟超时、独立项目/回环端口、归属清理及脱敏。Shell 日志包装和实际被调用脚本均启用 `set -euo pipefail`，任何中间失败立即传播。完成凭据仅在测试、清理及上传全部成功后产生。
+CI 按完整 PR 差异和实际合并候选分类。只有登记的普通 Markdown 进入 L1，本 README 在白名单内。dev/v1 的源码、测试和编排均为 L3。L2 暂不启用。
 
-治理测试命令为 `python3 -m unittest discover -s .github/ci/tests -v`，文档检查为 `python3 .github/ci/check_docs.py`，从仓库根运行；既有正式业务测试未减少。ENG-01 当前处于实施及 Draft PR 审查准备阶段，分支保护待合并后由负责人手动启用。
+完整套件并行运行安装迁移、期初规模与恢复、持久化 DEMO 生命周期三项作业。安装迁移和期初规模与恢复分别使用 `integration-regression` 与 `opening-scale`，本地组合入口仍为 `integration`。前两项作业的超时上限各为 90 分钟，DEMO 生命周期作业为 150 分钟。作业使用固定 Action SHA、一次性 Runner、独立项目和回环端口，执行资源归属核查、清理及脱敏。Shell 日志包装和实际被调用脚本均启用 `set -euo pipefail`，中间失败会立即传播。完成凭据仅在测试、清理及上传成功后产生。 [可复用工作流](../../.github/workflows/v1-full-suite.yml)
+
+治理测试命令为 `python3 -m unittest discover -s .github/ci/tests -v`，文档检查为 `python3 .github/ci/check_docs.py`，均从仓库根运行。
 
 ## 本地 DEMO 日常使用手册
 
@@ -408,13 +410,15 @@ App 0.23.0 使用 Frappe 登录页。负责人登录后看到原生后台提示 
 | 停止 | `python3 dev/v1/v1.py demo stop` | 停止该项目服务，保留数据、凭据和备份。 |
 | 重启 | `python3 dev/v1/v1.py demo restart` | 重启业务运行服务并复验，保留持久数据。 |
 | 核对库存和权限摘要 | `python3 dev/v1/v1.py demo facts` | DEMO 启动后运行，读取库存、期初证据、权限等事实摘要。 |
-| 备份当前状态 | `python3 dev/v1/v1.py demo backup` | 留出维护窗口并保存返回的 SNAPSHOT ID。 |
+| 备份当前状态 | `python3 dev/v1/v1.py demo backup` | 备份期间停止业务服务。成功后仅在备份前四项业务服务全开的情况下自动启动。保存返回的 SNAPSHOT ID。 |
 
 日常 `start` 和 `restart` 沿用已安装版本和当前数据，迁移和初始化另行执行。遇到源码或版本不匹配时，按原检出与已验证指纹排查，保留保护机制。
 
 ### 备份和专项恢复
 
-`BASELINE` 是初始化完成且独立对账通过后建立的初始演示基线。日常 `backup` 会新增 `SNAPSHOT`，即当前数据的一致备份。备份协调停止业务运行服务并核查队列。成功后恢复备份前的业务运行状态，原本全停时仍按需要另行启动 Web，数据库、Redis 和 Bench 等基础服务可能已启动。失败时看错误和 `status`。备份在凭据目录下的 `backups/<备份 ID>/`，归档含站点私有文件和敏感配置，请保留目录的本机私有权限。
+`BASELINE` 是初始化完成且独立对账通过后建立的初始演示基线。日常 `backup` 会新增 `SNAPSHOT`，即当前数据的一致备份。备份在凭据目录下的 `backups/<备份 ID>/`，归档含站点私有文件和敏感配置，请保留目录的本机私有权限。
+
+`backup`、`reset`、`restore` 和 `rebuild` 进入停写阶段时，会停止四项业务运行服务（RUNTIME），即 Web、Socket.IO、worker 和 scheduler，并核查队列。`backup`、`reset` 或 `restore` 成功后，只有操作前四项业务服务全部运行，工具才会重新启动全部四项。如果操作前有任何一项未运行，成功后四项都保持停止。数据库、两项 Redis 和 Bench 等基础服务（BASE）可能仍在运行。`rebuild` 成功后业务服务保持停止，有需要时单独执行 `start`。可用 `status` 的 `services` 核对实际状态。
 
 **以下是会替换数据的专项操作。** 日常查询、停启和密码查看用不到这些命令。执行前取得明确授权，确认目标为原 checkout 的固定 DEMO，核对源码指纹、代次及备份完整性，预留停写时间。环境健康时先保存并登记一份 SNAPSHOT。每条命令根据具体目标单独执行。
 
@@ -422,19 +426,24 @@ App 0.23.0 使用 Frappe 登录页。负责人登录后看到原生后台提示 
 | --- | --- | --- |
 | `reset` 恢复初始基线 | `python3 dev/v1/v1.py demo reset --confirm haxpower-v1-demo.localhost` | 校验当前代次的 BASELINE，替换当前数据并重新对账。 |
 | `restore` 恢复指定快照 | `python3 dev/v1/v1.py demo restore --confirm haxpower-v1-demo.localhost --backup-id "$snapshot_id"` | 先在当前终端把 `snapshot_id` 设为备份输出中的实际 32 位十六进制 ID，例如用 `read -r snapshot_id` 后粘贴。只接受本 DEMO 当前代次、匹配源码的 SNAPSHOT。快照之后的变动会从恢复后的数据中消失。 |
-| `rebuild` 重新初始化 | `python3 dev/v1/v1.py demo rebuild --confirm haxpower-v1-demo.localhost` | 要求当前代次健康。停写后保存旧代次 SNAPSHOT 与转换记录，随后归档旧站并生成新代次、账号凭据和 BASELINE。成功后按需执行 `start`。 |
+| `rebuild` 重新初始化 | `python3 dev/v1/v1.py demo rebuild --confirm haxpower-v1-demo.localhost` | 要求当前代次健康。停写后保存旧代次 SNAPSHOT 与转换记录，随后归档旧站并生成新代次、账号凭据和 BASELINE。成功后业务服务保持停止，按需单独执行 `start`。 |
 | `recover-rebuild` 按已登记转换恢复旧代次 | `python3 dev/v1/v1.py demo recover-rebuild --confirm haxpower-v1-demo.localhost --transition-id "$transition_id"` | 用 `read -r transition_id` 输入 `status` 或重建输出中的实际转换 ID。校验同一检出下的已登记转换、旧基线、旧 SNAPSHOT 和旧凭据摘要。可恢复中断的重建，或回退当前代次与该转换匹配的已完成重建。回退已完成重建前，工具会保存新代次 SNAPSHOT。恢复成功后按需 `start`。 |
 
-正常状态下，`reset` 和 `restore` 会在替换前另存当前 SNAPSHOT。已阻断或中断的状态可能无法自动保存替换前的数据，应先保留证据并确认恢复点。恢复后用 `status`、`facts` 和只读查询复验。当前恢复能力绑定代次及兼容指纹，跨版本恢复留到 V1-20。 [恢复与重建契约](../../docs/V1-17D-PERSISTENT-DEMO.md#初始化恢复和状态) · [重建回退](../../docs/V1-17D-PERSISTENT-DEMO.md#第一轮架构审查后的重建与回退)
+正常状态下，`reset` 和 `restore` 会在替换前另存当前 SNAPSHOT。已阻断或中断的状态可能无法自动保存替换前的数据，应先保留证据并与维护者确认恢复点。恢复后先查 `status`，在服务启动后用 `facts` 和只读查询复验。当前恢复能力绑定代次及兼容指纹，跨版本恢复留到 V1-20。 [恢复与重建契约](../../docs/V1-17D-PERSISTENT-DEMO.md#初始化恢复和状态) · [重建回退](../../docs/V1-17D-PERSISTENT-DEMO.md#第一轮架构审查后的重建与回退)
 
 ### 状态和故障排查
+
+初始化、备份或恢复命令仍在运行时，等待当前命令结束。若命令意外中断，暂停后续操作，保留原始错误和 `status` 输出（含服务状态及可见的转换 ID），联系维护者确认恢复方案。保留容器、卷及状态目录，禁止自行删除资源或再次初始化。
 
 | 状态或现象 | 判断和处理 |
 | --- | --- |
 | `READY` | 站点数据及基线已通过当前检查。结合 `services` 确认 Web 和 Socket.IO 正在运行。 |
 | `READY_UNVERIFIED` | 本机状态、源码指纹和基线检查通过，Bench 未运行，站点尚未在线核验。正常停机后可用 `start` 再查。 |
 | `UNINITIALIZED` | 当前检查未找到登记、容器或持久资源。长期 DEMO 出现此状态时，先核对仓库路径、WSL 集成和 Docker 目标。 |
-| `BLOCKED` | 可能存在中断、检查失败或已有资源缺少登记。保留原始报错和 `status`，检查有无 `rebuild_transition`，按已登记转换或已核实备份处理。 |
+| `INITIALIZING` | 正在初始化站点、合成数据及基线。命令已退出却仍显示此状态时，按中断处理。 |
+| `BACKING_UP` | 正在生成并校验快照。命令已退出却仍显示此状态时，由维护者确认快照是否完整。 |
+| `RESTORING` | 正在恢复、重置或处理代次转换。命令已退出却仍显示此状态时，由维护者确认恢复进度和恢复点。 |
+| `BLOCKED` | 可能存在中断、检查失败或已有资源缺少登记。记录有无 `rebuild_transition`，交由维护者根据已登记转换或已核实备份判断。 |
 | `VERSION_MISMATCH` | 当前源码指纹与已登记 DEMO 不匹配。核对原 checkout 与对应源码版本，先暂停该 checkout 的开发改动。受控更新和跨版本恢复另行设计。 |
 | Docker Desktop 未启动 | 启动 Docker Desktop，等引擎就绪后，在同一个 Ubuntu 终端运行 `docker --context default version`。 |
 | WSL 集成异常 | 在 Docker Desktop 的 Resources → WSL Integration 确认已启用对应 Ubuntu，重新打开 WSL 终端，再检查 Docker Server。 |

@@ -467,14 +467,16 @@ L1 仅适用明确登记的文档，L2 暂不启用，未知和核心代码走 L
 
 ### 架构审查及 GitHub 云端验收
 
-据第五个架构会话最终结论，R01–R03 补充修复全部通过架构复审，D01–D20 通过工程架构验收。PR #43 于 2026-12-02 15:57:08（UTC+8）由项目负责人手动合并。GitHub 核实最终 Head 为 `25e921b861559f6ec6bcc5b572ce87083a50fa14`，合并提交为 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`。最终 PR CI 使用实际候选 `5ad141a0d82f6743f478e96601a9dc4dabd21e26`。 [PR #43](https://github.com/LeonEleven/HaxpowerPlatform/pull/43) · [V1-17D 工程验收](V1-17D-PERSISTENT-DEMO.md#工程验收)
+据第五个架构会话最终结论，R01–R03 补充修复全部通过架构复审。PR #43 于 2026-12-02 15:57:08（UTC+8）由项目负责人手动合并。GitHub 核实最终 Head 为 `25e921b861559f6ec6bcc5b572ce87083a50fa14`，合并提交为 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`。最终 PR CI 使用实际候选 `5ad141a0d82f6743f478e96601a9dc4dabd21e26`。 [PR #43](https://github.com/LeonEleven/HaxpowerPlatform/pull/43) · [V1-17D 工程验收](V1-17D-PERSISTENT-DEMO.md#工程验收)
 
 | 运行 | 事件及 attempt | 结果 |
 | --- | --- | --- |
 | [46824305619](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46824305619) | pull_request / 1 | classify、lightweight、三个完整作业及 `v1-required-gate` 全部成功 |
 | [46836932011](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46836932011) | main push / 1 | 三个完整作业及 `v1-baseline-result` 全部成功 |
 
-一次性隔离环境已验证生命周期、备份及破坏性恢复，包括基线重置、指定快照恢复、重建和登记转换回退。长期 DEMO 的 Excel 实际文件下载、创建新 SNAPSHOT 及破坏性恢复均未执行。
+D01–D19 按验收表逐项记录，以一次性本机环境、云端运行和相应检查的实际结果为依据。D01–D06 覆盖固定环境身份、独立资源、凭据、回环监听、权限拒绝及角色与仓库范围。D07–D10 覆盖主数据迁移、冻结与独立签核、严格 T0 入账及独立逐桶对账。D11–D17 涵盖基线、停启、后端操作、快照恢复、重置、失败阻断及 HTTP 写入拒绝。D18 的两项既有完整工程作业已在最终候选成功，D19 在本机核对了锁定版本和已应用补丁，在云端验证源版本失配拒绝，并通过本地测试验证备份字节或来源版本不匹配时拒绝。D20 归档文档和实际运行证据，包括执行环境、证据链接、限制与未执行事项。 [D01–D20 证据表](V1-17D-PERSISTENT-DEMO.md#工程验收)
+
+一次性隔离环境已验证生命周期、备份及破坏性恢复，包括基线重置、指定快照恢复、重建和登记转换回退。D14 的云端独立恢复曾因空站私有目录缺失受阻，修复后由最终候选的生命周期作业复验通过。长期 DEMO 的 Excel 实际文件下载、创建新 SNAPSHOT 及破坏性恢复均未执行。
 
 ### 长期 DEMO 本机运行记录
 

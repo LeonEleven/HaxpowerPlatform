@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-**2026-12-02（Asia/Shanghai）第五个架构会话最终交接。** V1-17D R01–R03 全部通过最终架构复审，D01–D20 已通过工程架构验收。项目负责人于 15:57:08（UTC+8）手动合并 PR #43。main 为 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`，App 为 0.23.0。最终 Head `25e921b861559f6ec6bcc5b572ce87083a50fa14`，实际候选 `5ad141a0d82f6743f478e96601a9dc4dabd21e26`。最终 PR CI `46824305619` attempt 1 整体成功，main 后置 CI `46836932011` attempt 1 的三个完整作业及 `v1-baseline-result` 全部成功。 [PR #43](https://github.com/LeonEleven/HaxpowerPlatform/pull/43) · [PR CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46824305619) · [main 后置 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46836932011)
+**2026-12-02（Asia/Shanghai）第五个架构会话最终交接。** V1-17D R01–R03 全部通过最终架构复审。D01–D19 的验收结果按实际执行环境和对应证据记录。D20 为文档及实际运行证据归档。项目负责人于 15:57:08（UTC+8）手动合并 PR #43。main 为 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`，App 为 0.23.0。最终 Head `25e921b861559f6ec6bcc5b572ce87083a50fa14`，实际候选 `5ad141a0d82f6743f478e96601a9dc4dabd21e26`。最终 PR CI `46824305619` attempt 1 整体成功，main 后置 CI `46836932011` attempt 1 的三个完整作业及 `v1-baseline-result` 全部成功。 [PR #43](https://github.com/LeonEleven/HaxpowerPlatform/pull/43) · [PR CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46824305619) · [main 后置 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46836932011) · [逐项验收证据](V1-17D-PERSISTENT-DEMO.md#工程验收)
 
 **长期 DEMO 本机验收。** 负责人已亲自在浏览器登录并确认登录会话、授权仓库和库存查询三个只读接口符合预期。原生后台的权限提示仍待定位。运行记录显示 8 个服务、17 个合成账号，Frappe 和 ERPNext 均为 16.55.0。DEMO 获批 T0 为 2026-12-02 16:25:22（UTC+8），期初 `RECONCILED`，独立报告 `VERIFIED`，DEMO `READY`。正常停启前后的 facts JSON 逐字节一致。Excel 实际文件下载、长期 DEMO 新建 SNAPSHOT 及破坏性恢复未执行，恢复能力已通过一次性隔离环境验收。正式生产 `RELEASED` 尚未授权。 [数据与验收归档](PROJECT-HANDOFF-HISTORY.md#v1-17d-最终交付归档) · [本地 DEMO 日常使用手册](../dev/v1/README.md#本地-demo-日常使用手册)
 
