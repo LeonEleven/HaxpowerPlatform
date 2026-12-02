@@ -112,17 +112,18 @@ def registry(path):
 
 
 @contextmanager
-def locked(*, initialize=False):
+def locked(*, initialize=False, read_only=False):
     canonical(STATE)
     if initialize:
         STATE.parent.mkdir(parents=True, exist_ok=True)
         STATE.mkdir(mode=0o700, exist_ok=True)
     private(STATE.lstat(), 0o700, directory=True)
     path = STATE / "workspaces.lock"
-    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
-    with os.fdopen(fd, "r+") as handle:
+    mode = os.O_RDONLY if read_only else os.O_CREAT | os.O_RDWR
+    fd = os.open(path, mode | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+    with os.fdopen(fd, "r" if read_only else "r+") as handle:
         private(os.fstat(handle.fileno()), 0o600)
-        fcntl.flock(handle, fcntl.LOCK_EX)
+        fcntl.flock(handle, fcntl.LOCK_SH if read_only else fcntl.LOCK_EX)
         yield STATE / "workspaces.json"
 
 
@@ -371,13 +372,13 @@ def retire(data, task, *, confirm, abandon, merged_pr):
 
 def allow_local_demo(root):
     require(root == DEMO, "DEMO requires the original Local UAT checkout")
-    with locked() as path:
+    with locked(read_only=True) as path:
         pinned(registry(path))
 
 
 def allow_preview(root):
     require(root.parent == TASK_ROOT, "preview requires a registered task worktree")
-    with locked() as path:
+    with locked(read_only=True) as path:
         data = registry(path)
         pinned(data)
         entry = data["tasks"].get(root.name)
@@ -410,7 +411,8 @@ def main():
     args = parser.parse_args()
 
     try:
-        with locked(initialize=args.command == "init") as path:
+        read_only = args.command in {"status", "list", "check"}
+        with locked(initialize=args.command == "init", read_only=read_only) as path:
             if args.command == "init":
                 if present(path):
                     data = registry(path)

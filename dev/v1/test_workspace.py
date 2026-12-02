@@ -161,7 +161,7 @@ class Workspaces(unittest.TestCase):
         acquired = Event()
         def competing():
             waiting.set()
-            with ws.locked() as state:
+            with ws.locked(read_only=True) as state:
                 self.observed = ws.registry(state)
                 acquired.set()
         with ws.locked(initialize=True) as path:

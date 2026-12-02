@@ -13,7 +13,7 @@ Git worktree 共享对象库及部分 Git 元数据，属于版本和工作区�
 
 ## 稳定入口安装及更新
 
-管理器是标准库脚本，源码位于 [dev/v1/workspace.py](../dev/v1/workspace.py)。领取已核验的管理脚本 Commit SHA 后，从本机共享对象库提取精确文件。正常长期使用选用已合并并验证的管理脚本版本。架构审查期间可按负责人授权安装已审阅的任务提交以验收管理器。安装只写当前用户管理目录。当前本机已安装并验证版本 1，文件为 `~/.local/state/haxpower-platform/workspace-1bc296a0eec5b53a959f99769a3f5af5bdc991c6.py`。
+管理器是标准库脚本，源码位于 [dev/v1/workspace.py](../dev/v1/workspace.py)。领取已核验的管理脚本 Commit SHA 后，从本机共享对象库提取精确文件。正常长期使用选用已合并并验证的管理脚本版本。架构审查期间可按负责人授权安装已审阅的任务提交以验收管理器。安装只写当前用户管理目录。当前本机已安装并验证版本 1。按交付报告中的管理脚本 Commit SHA 选择安装入口。
 
 先核验授权 Commit 的全长 SHA 和文件差异。下面命令独立于任务 worktree，在 Bash 中执行。每个版本用提交 SHA 命名，安装在当前用户私有目录。更新时再次执行并选择新文件，保留需要的旧版本。已有同名文件会拒绝覆盖，可用 `git hash-object "$workspace_manager"` 与 Git blob 对照。
 
@@ -50,7 +50,7 @@ python3 -I "$workspace_manager" --version
 python3 -I "$workspace_manager" status
 ```
 
-宿主登记默认是 `~/.local/state/haxpower-platform/workspaces.json`，目录 `0700`、登记及锁 `0600`，归当前用户所有。文件通过同目录原子替换保存，所有管理操作用互斥锁串行化。原 DEMO journal 继续负责运行状态。登记只保存仓库、common Git directory、批准路径、SHA、兼容指纹、资源所有者、任务分支与基线。
+宿主登记默认是 `~/.local/state/haxpower-platform/workspaces.json`，目录 `0700`、登记及锁 `0600`，归当前用户所有。文件通过同目录原子替换保存。变更使用独占锁，查看和检查使用只读共享锁。原 DEMO journal 继续负责运行状态。登记只保存仓库、common Git directory、批准路径、SHA、兼容指纹、资源所有者、任务分支与基线。
 
 新机器或首次登记须先取得真实宿主及站点身份、源码、合并验收和只读 facts 核验，固定原检出当前同一 SHA。将经核验的值传给 `init`。当前机器登记可用以下已有证据重验。相同身份重试是幂等的，已有未知或损坏登记须保留并报告。
 
