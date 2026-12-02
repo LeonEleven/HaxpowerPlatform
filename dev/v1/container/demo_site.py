@@ -180,6 +180,44 @@ def install_site():
     bench.check_installed()
 
 
+def drain_initial_queue():
+    """Complete only the native setup jobs observed during an empty-site install."""
+    from redis import Redis
+    from rq.job import Job, JobStatus
+    from haxpower_v1.access import demo
+
+    phase({"INITIALIZING"})
+    redis = Redis(host="redis-queue")
+    for registry in ("wip", "deferred", "scheduled", "failed"):
+        require(not any(redis.scan_iter(match=f"rq:{registry}:*")), "unexpected DEMO initial queue registry")
+    identities = []
+    users = {demo.address(label) for label in demo.ACCOUNTS}
+    for queue in redis.scan_iter(match="rq:queue:*"):
+        require(redis.type(queue) == b"list" and redis.llen(queue) <= 200, "unexpected initial queue")
+        for raw in redis.lrange(queue, 0, -1):
+            job = Job.fetch(raw.decode(), connection=redis)
+            data = job.kwargs
+            method, args = data.get("method"), data.get("kwargs", {})
+            allowed = (
+                method == "frappe.model.delete_doc.delete_dynamic_links"
+                and set(args) == {"doctype", "name"} and args["doctype"] == "Property Setter"
+            ) or (
+                method == "frappe.core.doctype.user.user.create_contact"
+                and set(args) == {"user", "ignore_mandatory"}
+                and getattr(args["user"], "doctype", None) == "User"
+                and getattr(args["user"], "name", None) in users
+            )
+            require(job.func_name == "frappe.utils.background_jobs.execute_job" and data.get("site") == bench.SITE
+                    and data.get("user") == "Administrator" and job.is_queued and allowed,
+                    "unexpected job in DEMO initial queue")
+            identities.append(job.id)
+    if identities:
+        bench.run("bench", "worker", "--burst", capture=True)
+        require(all(Job.fetch(identity, connection=redis).get_status() == JobStatus.FINISHED for identity in identities),
+                "DEMO native setup job did not finish")
+    print(f"DEMO completed {len(identities)} checked native setup jobs.", flush=True)
+
+
 def quiescent(frappe):
     sessions = frappe.db.sql("SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE DB=DATABASE()")[0][0]
     require(sessions == 1, "other DEMO database sessions are active")
@@ -350,6 +388,8 @@ def operate(action):
                 run(current["generation"], json.load(sys.stdin))
         elif action == "demo-backup":
             backup()
+        elif action == "demo-drain-initial-queue":
+            drain_initial_queue()
         elif action in {"demo-reset", "demo-restore"}:
             restore(baseline=action == "demo-reset")
         elif action == "demo-facts":

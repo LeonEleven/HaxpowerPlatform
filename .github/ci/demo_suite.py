@@ -158,9 +158,12 @@ class Suite:
         fresh, _ = self.life.resources()
         require(not previous.keys() & fresh.keys(), "independent restore reused previous containers")
         self.life.site("install", payload={"generation": state["generation"]})
+        self.life.site("drain-initial-queue")
+        self.life.verify_empty_queue()
         state = self.life.phase(state, "RESTORING")
         with source.open("rb") as incoming:
             self.life.site("restore", incoming=incoming)
+        self.life.verify_empty_queue()
         self.life.phase(state, "READY")
         return self.facts()
 
@@ -172,6 +175,13 @@ class Suite:
         self.cli("init", fail=True)
         self.cli("reset", fail=True)
         self.cli("rebuild", fail=True)
+        write(self.life.journal, dict(state, source="0" * 64))
+        try:
+            self.cli("start", fail=True)
+            require(json.loads(self.cli("status", capture=True))["data"] == "VERSION_MISMATCH",
+                    "source version mismatch was not diagnosed")
+        finally:
+            write(self.life.journal, state)
         self.cli("start")
         self.http_checks(state)
         require(self.facts() == a, "HTTP/read checks changed stock or documents")

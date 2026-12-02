@@ -57,7 +57,7 @@ def receive_transfer(key, transfer_id, revision, lines, reason=""):
 def count(key, location_id, sku_id, batch, actual, reason):
     task = counts.create(CreateCount(COMPANY, location_id, Scope.BUCKET, sku_id, batch))
     line, = task.lines
-    task = counts.record(COMPANY, task.task_id, task.revision, [Actual(line.line_id, actual)])
+    task = counts.record(COMPANY, task.task_id, task.revision, (Actual(line.line_id, actual),))
     return counts.complete(CompleteCount(task, key, reason))
 
 

@@ -229,6 +229,8 @@ class Lifecycle:
 
     def finish_initialization(self, state):
         self.site("initialize", payload=self.credentials(state["generation"]))
+        require(not set(RUNTIME) & self.running(), "stop DEMO runtime before completing initial setup jobs")
+        self.site("drain-initial-queue")
         self.freeze()
         self.make_backup(state, state["baseline"], "BASELINE")
         self.phase(state, "READY")
@@ -286,9 +288,17 @@ class Lifecycle:
         self.project.dc("--profile", "runtime", "stop", "web", "socketio", "scheduler")
         self.project.dc("--profile", "runtime", "stop", "-t", "60", "worker")
         require(not set(RUNTIME) & self.running(), "DEMO runtime did not stop")
+        self.verify_empty_queue()
+
+    def verify_empty_queue(self):
         for kind in ("rq:queue:*", "rq:wip:*", "rq:deferred:*", "rq:scheduled:*"):
             result = self.project.dc("exec", "-T", "redis-queue", "redis-cli", "--scan", "--pattern", kind, capture=True)
             require(not result.strip(), "DEMO has pending queue work")
+
+    def clear_redis(self):
+        for name in ("redis-cache", "redis-queue"):
+            result = self.project.dc("exec", "-T", name, "redis-cli", "FLUSHALL", capture=True)
+            require(result.strip() == "OK", "could not invalidate the isolated DEMO Redis service")
 
     def mutate(self, action, state, backup_id):
         prior = self.running()
@@ -306,12 +316,12 @@ class Lifecycle:
             state = self.phase(state, phase)
             if not originally_blocked:
                 self.make_backup(state, uuid4().hex, "SNAPSHOT")
+            if action in {"reset", "restore", "rebuild"}:
+                self.clear_redis()
             if action in {"reset", "restore"}:
-                for name in ("redis-cache", "redis-queue"):
-                    result = self.project.dc("exec", "-T", name, "redis-cli", "FLUSHALL", capture=True)
-                    require(result.strip() == "OK", "could not invalidate the isolated DEMO Redis service")
                 with target.open("rb") as incoming:
                     self.site(action, incoming=incoming)
+                self.verify_empty_queue()
             elif action == "rebuild":
                 new = dict(state, generation=uuid4().hex, baseline=uuid4().hex, phase="INITIALIZING")
                 self.site("rebuild", payload={"previous": state["generation"], "generation": new["generation"]})
