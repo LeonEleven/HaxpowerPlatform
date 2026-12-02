@@ -11,7 +11,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 SHA = re.compile(r"[0-9a-f]{40}")
-GOVERNANCE = {"AGENTS.md", "docs/CI-STRATEGY.md", "docs/ARCHITECTURE-DECISION-RECORD.md", "docs/DECISIONS.md"}
+GOVERNANCE = {
+    "AGENTS.md", "docs/CI-STRATEGY.md", "docs/ARCHITECTURE-DECISION-RECORD.md", "docs/DECISIONS.md",
+    "docs/ENG-02-WORKSPACE-ISOLATION.md",
+}
 
 
 def require(condition, message):

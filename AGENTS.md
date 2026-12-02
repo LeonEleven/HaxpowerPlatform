@@ -8,7 +8,7 @@
 
 ## 当前阶段限制
 
-V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收和架构评审并合入 main。正式路线为 ERPNext v16 + 独立 HaxpowerPlatform Frappe App。B01、B03、B10（含 B10-07 补充规则）及 B12 已获业务批准。V1-17A/B/C 已完成工程交付并分别合入 PR #36、#37、#38，App 为 0.22.0。ENG-01 已通过架构审查，PR #41、#42 已合并。V1-17D 独立本地持久化 DEMO 已取得实施授权，目标 App 0.23.0，交付终点为 Draft PR 架构审查，安排于 V1-18 前。生产放行 `RELEASED` 尚未授权。正式员工库存数量 HTTP 写入保持关闭，开放须通过 [V1 验收清单](docs/V1-ACCEPTANCE-CHECKLIST.md) 并取得明确授权。 [V1-17 需求与规划](docs/V1-17-REQUIREMENTS.md) · [V1-17A 专项签核](docs/V1-17A-OPENING-SIGNOFF.md)
+V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收和架构评审并合入 main。正式路线为 ERPNext v16 + 独立 HaxpowerPlatform Frappe App。B01、B03、B10（含 B10-07 补充规则）及 B12 已获业务批准。V1-17A/B/C 已完成工程交付并分别合入 PR #36、#37、#38，App 为 0.22.0。ENG-01 已通过架构审查，PR #41、#42 已合并。V1-17D 已合入 PR #43，App 为 0.23.0。ENG-02A 工作区隔离已获实施授权，ENG-02B 受控更新及 V1-18 保留独立授权。生产放行 `RELEASED` 尚未授权。正式员工库存数量 HTTP 写入保持关闭，开放须通过 [V1 验收清单](docs/V1-ACCEPTANCE-CHECKLIST.md) 并取得明确授权。 [V1-17 需求与规划](docs/V1-17-REQUIREMENTS.md) · [V1-17A 专项签核](docs/V1-17A-OPENING-SIGNOFF.md)
 
 ## 职责与决策
 
@@ -64,7 +64,9 @@ V1-01 至 V1-15 及 V1-16A/B/C 已完成工程阶段验收和架构评审并合�
 
 ## Git 协作规范
 
-- 每个独立开发任务使用专属分支和独立 Codex 会话。同一任务的补充修复继续使用原任务分支及 PR。不在 `main` 分支上直接修改、提交或推送。
+- 每个独立开发任务使用专属 Git worktree、分支、Codex 会话及 Draft PR。同一任务的补充修复沿用原 worktree、分支和 PR。禁止直接修改、提交或推送 main。
+- 原长期 Local UAT checkout 固定在原路径、已验收 SHA 和兼容指纹，保存既有数据及资源。禁止在原检出开发、切换源码或自动更新。可正常 fetch 共享 refs。仅经匹配工程验收且取得专项部署授权的 main 合并版本可进入受控更新。 [工作区管理、验收及中文手册](docs/ENG-02-WORKSPACE-ISOLATION.md)
+- 仅保留原长期 Local UAT。按需创建独立开发、集成及故障测试环境，故障注入和破坏性验证限一次性环境。V1-18A 开发代理与热更新只指向当前任务 worktree 所属的独立运行项目。
 - 开始修改前检查当前分支、Git 工作区状态和相关 Diff；保留已有修改，不覆盖或撤销不属于当前任务的内容。
 - 每完成一个任务，先运行相关测试或文档检查，再检查 Git Diff（包括暂存区）和待提交文件清单，确认不含密钥、Token、生产数据库、生产数据、敏感配置或不相关修改。
 - 检查通过后，自动将本任务范围内的文件 Commit 到任务分支，使用清晰的英文 Commit Message；不把其他任务的修改一并提交。

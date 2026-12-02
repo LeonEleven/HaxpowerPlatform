@@ -498,3 +498,9 @@ D01–D19 按验收表逐项记录，以一次性本机环境、云端运行和�
 负责人亲自在原生 Frappe 页面登录，页面跳转后显示 `Haxpower access is denied.`。同一浏览器会话中的 `/api/method/frappe.auth.get_logged_user`、`/api/method/haxpower_v1.access.api.list_warehouses` 和 `/api/method/haxpower_v1.inventory.read.api.stock?limit=1` 均返回预期结果。实际验收确认登录会话、仓库授权及库存读取有效。原生后台具体被拒绝的请求仍待定位，疑似触发现有 HTTP 白名单。V1-18 负责专属登录后的跳转、员工首页及查询界面。 [登录与查询操作](../dev/v1/README.md#登录后确认查询可用)
 
 生产 `RELEASED` 尚未授权，正式员工库存数量 HTTP 写入保持关闭，A01–A19 及 G01–G12 继续追踪。第六个架构会话先设计长期 DEMO 与开发工作区隔离，V1-18 待独立实施授权。 [第六个架构会话待办](PROJECT-HANDOFF.md#第六个架构会话待办)
+
+## ENG-02A 工作区与长期 Local UAT 隔离
+
+2026-12-03（Asia/Shanghai），负责人批准 E02-01 至 E02-10 和 ENG-02A 实施。开发基线为合并 PR #44 的 `5142985467588afc344285643690e938c50c4659`。原 checkout 在既有 PR #43 合并提交 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e` 固定为 detached HEAD。已取得真实宿主及站点兼容性、服务、资源归属、备份及 facts 对照。工作区管理器登记原部署和 ENG-02A worktree，普通任务通过独立 worktree 开展，临时 Docker 环境按需创建。 [批准决定](ARCHITECTURE-DECISION-RECORD.md#eng-02-本地-uat-与任务工作区) · [验收与日常操作](ENG-02-WORKSPACE-ISOLATION.md)
+
+下一步为 ENG-02A L3 Draft PR 架构审查及负责人的手动合并。ENG-02B 需独立设计和授权，长期 Local UAT 继续运行其已核实部署。V1-18 仍待独立授权。

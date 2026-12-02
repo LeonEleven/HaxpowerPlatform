@@ -309,6 +309,8 @@ CI 按完整 PR 差异和实际合并候选分类。只有登记的普通 Markdo
 
 ## 本地 DEMO 日常使用手册
 
+现有持久化 DEMO 用作唯一长期 Local UAT。日常管理在原固定检出执行。独立任务 worktree、宿主管理器及一次性开发项目见 [ENG-02 工作区操作](../../docs/ENG-02-WORKSPACE-ISOLATION.md)。ENG-02B 完成并取得专项授权前，保持当前部署 SHA。
+
 ### 打开正确的 WSL 终端
 
 本机使用 Windows 11、WSL2 Ubuntu、Docker Desktop 和 VS Code 的 WSL 扩展。先在 Windows 启动 Docker Desktop，确认 Ubuntu 已启用 WSL 集成。用 Windows Terminal 的 Ubuntu 配置文件打开终端，粘贴以下命令。也可以在 VS Code 左下角确认显示 WSL: Ubuntu 后，选择「终端 → 新建终端」。
@@ -321,7 +323,7 @@ docker --context default version
 
 `pwd` 应显示上述仓库路径，Docker 命令应显示 Client 和 Server。DEMO 固定使用本机 Unix socket 的 `default` context。请在这个 DEMO 所属的仓库根目录运行下文命令。Windows PowerShell、独立开发 checkout 和文档审查 checkout 都应另开终端。
 
-负责人使用的长期 DEMO 已初始化。平时用 `status` 查看状态，需要时用 `start` 打开。电脑重启后，先打开 Docker Desktop，再按需启动 DEMO。首次创建只适用于 `preflight` 确认 `UNINITIALIZED` 的空环境，依次执行 `preflight`、`init`、`start`。首次准备锁定镜像和上游依赖时需要网络。
+负责人使用的长期 DEMO 已初始化。平时用 `status` 查看状态，需要时用 `start` 打开。电脑重启后，先打开 Docker Desktop，再按需启动 DEMO。既有 Local UAT 的初始化已完成。初始化、重置或重建属于专项处置，须取得明确授权；开发任务只能使用独立临时项目。
 
 ### 打开登录页
 

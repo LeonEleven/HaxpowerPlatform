@@ -24,22 +24,41 @@ sys.path.insert(0, str(ROOT / "dev/v1"))
 from container.identity import DEMO_PORTS, DEMO_PROJECT
 from demo import Lifecycle, archive_members, checksum, read, write
 from v1 import Project, check_ambient
+from workspace import DEMO, REPOSITORY, STATE, present
 
 
-def hosted(env):
+def hosted(env, root):
     require(env.get("GITHUB_ACTIONS") == "true" and env.get("RUNNER_ENVIRONMENT") == "github-hosted"
-            and env.get("RUNNER_OS") == "Linux" and Path(env.get("GITHUB_WORKSPACE", "")).resolve() == ROOT
+            and env.get("RUNNER_OS") == "Linux" and env.get("GITHUB_REPOSITORY") == REPOSITORY
+            and env.get("GITHUB_WORKSPACE") == str(root)
             and not any(key.startswith("HP_V1_") for key in env),
             "DEMO acceptance requires its own disposable GitHub-hosted Linux runner")
+    temp = Path(env["RUNNER_TEMP"])
+    name = REPOSITORY.split("/")[1]
+    require(not present(DEMO) and not present(STATE) and temp.resolve() == temp and temp.is_dir() and temp.name == "_temp"
+            and root == temp.parent / name / name and (root / ".git").is_dir(),
+            "unexpected dedicated runner checkout or scratch directory")
+    return temp
+
+
+def context(root):
+    temp = hosted(os.environ, root)
+    evidence = current(root)
+    require(evidence["risk"] == "L3", "only the full suite can run DEMO acceptance")
+    return temp, evidence
+
+
+def verify_cli_owner(root, owner):
+    require(root == ROOT, "unexpected DEMO acceptance checkout")
+    temp, evidence = context(root)
+    require(read(temp / "hp-v1-demo-ownership.json") == dict(owner=owner, binding=evidence["binding"]),
+            "DEMO run ownership marker mismatch")
 
 
 class Suite:
     def __init__(self):
-        hosted(os.environ)
+        self.temp, self.evidence = context(ROOT)
         check_ambient(DEMO_PROJECT)
-        self.evidence = current()
-        require(self.evidence["risk"] == "L3", "only the full suite can run DEMO acceptance")
-        self.temp = Path(os.environ["RUNNER_TEMP"]).resolve()
         self.out = self.temp / "hp-v1-demo-evidence"
         self.marker = self.temp / "hp-v1-demo-ownership.json"
         self.project = Project(dict(HP_V1_PROJECT=DEMO_PROJECT, HP_V1_WEB_PORT=DEMO_PORTS[0],
@@ -58,11 +77,13 @@ class Suite:
         return result.stdout
 
     def preflight(self):
-        self.cli("preflight")
         containers, resources = self.life.resources()
-        require(not containers and not resources and not self.project.state.exists() and not self.marker.exists(),
+        require(not containers and not resources and not self.project.state.exists()
+                and not self.project.state.is_symlink() and not self.marker.exists() and not self.marker.is_symlink(),
                 "unexpected DEMO resources before hosted acceptance")
+        self.project.check_ports(containers)
         write(self.marker, self.owner)
+        self.cli("preflight")
 
     def verify_marker(self):
         require(read(self.marker) == self.owner, "DEMO run ownership marker mismatch")

@@ -502,13 +502,14 @@ def main():
     parser.add_argument("action", choices=("config", "preflight", "up", "prepare", "new-site", "install-erpnext",
                                            "install-app", "migrate", "test", "check", "start", "stop",
                                            "integration", "integration-regression", "opening-scale", "smoke", "ci-clean",
-                                           "demo"))
+                                           "demo", "preview-target"))
     parser.add_argument("demo_action", nargs="?", choices=("config", "preflight", "status", "init", "start", "stop",
                                                            "restart", "backup", "reset", "restore", "rebuild",
                                                            "facts", "post", "recover-opening", "recover-rebuild"))
     parser.add_argument("--confirm")
     parser.add_argument("--backup-id")
     parser.add_argument("--transition-id")
+    parser.add_argument("--target")
     args = parser.parse_args()
     if (args.action == "demo") != (args.demo_action is not None):
         parser.error("a DEMO action is required only for the demo command")
@@ -516,6 +517,8 @@ def main():
             or (args.backup_id is not None) != (args.demo_action == "restore")
             or (args.transition_id is not None) != (args.demo_action == "recover-rebuild")):
         parser.error("invalid DEMO confirmation or backup options")
+    if (args.target is not None) != (args.action == "preview-target"):
+        parser.error("--target is required only for preview-target")
     try:
         if args.action == "demo":
             check_ambient(DEMO_PROJECT)
@@ -526,8 +529,12 @@ def main():
                                "HP_V1_SOCKET_PORT": socket_port}, demo=True)
             from demo import Lifecycle
 
-            Lifecycle(project).execute(args.demo_action, confirm=args.confirm, backup_id=args.backup_id,
-                                       transition_id=args.transition_id)
+            lifecycle = Lifecycle(project)
+            check_demo_checkout(lifecycle)
+            lifecycle.execute(args.demo_action, confirm=args.confirm, backup_id=args.backup_id,
+                              transition_id=args.transition_id)
+        elif args.action == "preview-target":
+            print(json.dumps(preview_target(args.target), sort_keys=True))
         else:
             Project(options()).operate(args.action)
     except subprocess.CalledProcessError as error:
@@ -539,6 +546,40 @@ def main():
         print(f"V1 {args.action} refused: {error}", file=sys.stderr)
         return 1
     return 0
+
+
+def check_demo_checkout(lifecycle):
+    from workspace import DEMO, allow_local_demo
+
+    if ROOT == DEMO or os.environ.get("GITHUB_ACTIONS") != "true":
+        allow_local_demo(ROOT)
+        return
+    # The hosted suite owns a dedicated project and a candidate-bound marker.
+    sys.path.insert(0, str(ROOT / ".github/ci"))
+    try:
+        from demo_suite import verify_cli_owner
+
+        verify_cli_owner(ROOT, lifecycle.owner())
+    finally:
+        sys.path.pop(0)
+
+
+def preview_target(target):
+    from workspace import allow_preview
+
+    project = Project(options())
+    url = f"http://127.0.0.1:{project.web}"
+    require(target == url and project.web != DEMO_PORTS[0] and project.socket != DEMO_PORTS[1],
+            "preview target must be the task project's Web loopback URL and use non-UAT ports")
+    allow_preview(ROOT)
+    project.config()
+    containers = project.resources()
+    require(any(container["State"]["Running"]
+                and container["Config"]["Labels"]["com.docker.compose.service"] == "web"
+                and container["NetworkSettings"]["Ports"].get(f"{project.web}/tcp")
+                == [{"HostIp": "127.0.0.1", "HostPort": project.web}]
+                for container in containers.values()), "preview requires this checkout's running Web container")
+    return {"url": url, "host": project.site, "project": project.project}
 
 
 if __name__ == "__main__":

@@ -8,12 +8,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from classify_changes import changes, classify, low_risk
 from check_gate import check
 from check_docs import anchors, exceptions, links, prose, scan, state_checks
-from demo_suite import hosted
+from demo_suite import hosted, verify_cli_owner
 
 CI = Path(__file__).resolve().parents[1]
 ROOT = CI.parents[1]
@@ -282,14 +283,45 @@ class Gate(unittest.TestCase):
                 check(self.evidence(risk),self.needs(),'pr')
 
     def test_demo_acceptance_requires_an_isolated_hosted_workspace(self):
-        correct = dict(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted", RUNNER_OS="Linux",
-                       GITHUB_WORKSPACE=str(ROOT))
-        hosted(correct)
-        for key, value in (("GITHUB_ACTIONS", "false"), ("RUNNER_ENVIRONMENT", "self-hosted"),
-                           ("RUNNER_OS", "Windows"), ("GITHUB_WORKSPACE", "/"),
-                           ("HP_V1_PROJECT", "haxpower-v1-ci-123-1")):
-            with self.subTest(key=key), self.assertRaisesRegex(ValueError, "disposable GitHub-hosted"):
-                hosted(dict(correct, **{key: value}))
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            temp = work / "_temp"
+            temp.mkdir()
+            root = work / "HaxpowerPlatform/HaxpowerPlatform"
+            (root / ".git").mkdir(parents=True)
+            correct = dict(GITHUB_ACTIONS="true", RUNNER_ENVIRONMENT="github-hosted", RUNNER_OS="Linux",
+                           GITHUB_WORKSPACE=str(root), RUNNER_TEMP=str(temp),
+                           GITHUB_REPOSITORY="LeonEleven/HaxpowerPlatform")
+            with patch("demo_suite.DEMO", work / "uat"), patch("demo_suite.STATE", work / "state"):
+                self.assertEqual(hosted(correct, root), temp)
+                for key, value in (("GITHUB_ACTIONS", "false"), ("RUNNER_ENVIRONMENT", "self-hosted"),
+                                   ("RUNNER_OS", "Windows"), ("GITHUB_WORKSPACE", "/"),
+                                   ("GITHUB_REPOSITORY", "foreign/repository"),
+                                   ("HP_V1_PROJECT", "haxpower-v1-ci-123-1")):
+                    with self.subTest(key=key), self.assertRaisesRegex(ValueError, "disposable GitHub-hosted"):
+                        hosted(dict(correct, **{key: value}), root)
+                with self.assertRaisesRegex(ValueError, "dedicated runner checkout"):
+                    hosted(dict(correct, RUNNER_TEMP=str(root)), root)
+                (work / "uat").mkdir()
+                with self.assertRaisesRegex(ValueError, "dedicated runner checkout"):
+                    hosted(correct, root)
+
+    def test_demo_cli_requires_candidate_bound_owner_marker(self):
+        with tempfile.TemporaryDirectory() as directory:
+            temp = Path(directory)
+            marker = temp / "hp-v1-demo-ownership.json"
+            owner = {"checkout": "runner-checkout"}
+            with patch("demo_suite.context", return_value=(temp, {"binding": "candidate-attempt"})):
+                with self.assertRaises(OSError):
+                    verify_cli_owner(ROOT, owner)
+                marker.write_text(json.dumps(dict(owner=owner, binding="candidate-attempt")))
+                marker.chmod(0o600)
+                verify_cli_owner(ROOT, owner)
+                with self.assertRaisesRegex(ValueError, "ownership marker mismatch"):
+                    verify_cli_owner(ROOT, {"checkout": "foreign-checkout"})
+                marker.write_text(json.dumps(dict(owner=owner, binding="other-attempt")))
+                with self.assertRaisesRegex(ValueError, "ownership marker mismatch"):
+                    verify_cli_owner(ROOT, owner)
 
     def test_missing_and_wrong_receipts(self):
         for job in ['classify','lightweight','full']:
