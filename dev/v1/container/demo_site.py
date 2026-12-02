@@ -253,6 +253,10 @@ def facts(frappe, generation):
             "permissions": digest(permissions),
             "native_movements": len(stock.movements), "current_buckets": len(balances),
             "opening_buckets": evidence["buckets"], "opening_report_sha256": evidence["report_digest"],
+            "initialization": {"generation": generation, "specifications": evidence["master"]["specifications"],
+                               "skus": evidence["master"]["skus"], "freeze": evidence["freeze"]["digest"],
+                               "signoff": evidence["signature"], "t0": evidence["t0"],
+                               "groups": evidence["groups"], "zero_buckets": evidence["zeros"]},
             "versions": versions,
         }
     return result
@@ -357,19 +361,25 @@ def restore(*, baseline):
 
 def rebuild(payload):
     current = phase({"RESTORING"})
-    require(current["generation"] == payload["previous"], "DEMO generation changed")
+    transition, generation = payload["transition"], payload["generation"]
+    require(current["generation"] == payload["previous"] and generation != current["generation"]
+            and all(isinstance(value, str) and re.fullmatch("[a-f0-9]{32}", value)
+                    for value in (transition, generation)), "DEMO rebuild identity differs")
     with session() as frappe:
         quiescent(frappe)
         version_check(frappe)
+    write(JOURNAL, dict(current, transition=transition, next_generation=generation, rebuild_step="DROPPING"))
     bench.site_command("drop-site", bench.SITE, "--no-backup", "--db-root-password", "@db-root@", capture=True)
     require(not bench.check_targets(), "DEMO site was not archived")
-    new_journal(payload["generation"])
+    write(JOURNAL, dict(current, phase="INITIALIZING", generation=generation, transition=transition,
+                        previous_generation=current["generation"], rebuild_step="INSTALLING"))
     install_site()
+    write(JOURNAL, dict(read(JOURNAL), rebuild_step="INSTALLED"))
 
 
 def operate(action):
     require(bench.IS_DEMO, "DEMO commands require the fixed Compose identity")
-    if action not in {"demo-install", "demo-rebuild"} and Path(sys.executable) != bench.PYTHON:
+    if action != "demo-install" and Path(sys.executable) != bench.PYTHON:
         os.execv(bench.PYTHON, [str(bench.PYTHON), __file__, action])
     if action == "demo-check":
         validate_ready(json.load(sys.stdin)["generation"])

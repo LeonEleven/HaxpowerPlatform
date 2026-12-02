@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+**2026-12-02 V1-17D 第一轮架构审查。** [Draft PR #43](https://github.com/LeonEleven/HaxpowerPlatform/pull/43) 的运行 `46789695655` 通过三项完整作业和统一门禁，主要设计获得认可。补充修复已在一次性本地站验证完整重建、两个中断窗口及旧代次恢复，并实测五类组合业务请求协调。旧代次两次中断恢复及成功重建后回退均恢复 967 条有效原生流水，新代次初始化 959 条并继续入库至 960 条。新候选收据随原 Draft PR 核对，下一步为架构复审。ENG-01 main 后置运行 `46693647068` 已整体成功，核实两项重型收据与 `v1-baseline-result`。 [DEMO 契约及实测](V1-17D-PERSISTENT-DEMO.md#第一轮补充本地验收) · [ENG-01 证明](PROJECT-HANDOFF-HISTORY.md#eng-01-最终运行证据)
+
 **2026-12-02 V1-17D 实施快照。** 项目负责人已授权 V1-17D，开发基线为 PR #42 的合并提交 `01dc0bd951d995b1ea87a58143be054c4928c2f5`。当前 App：`0.23.0`。工程真实验收及未完成项见 [DEMO 文档](V1-17D-PERSISTENT-DEMO.md)。ENG-01 两项长运行及 PR #42 的 L1 验收已核实。 [ENG-01 最终证据](PROJECT-HANDOFF-HISTORY.md#eng-01-最终运行证据)
 
 **2026-12-02 ENG-01A 验收快照。** 项目负责人确认 ENG-01 已通过 ChatGPT 架构审查并于 00:38:30（UTC+8）手动合并 PR #41，main 为 `54be498e47ea27b0b034efc120da21c99f9138ae`，App 0.22.0。负责人已配置 main 经典分支保护，现有 CLI 只读查询已核实详细配置；实际合并阻断等边界行为仍待验。ENG-01A [Draft PR #42](https://github.com/LeonEleven/HaxpowerPlatform/pull/42) 已在同一 PR 完成真实 L1 反向失败关闭及正向成功验证，错误链接已移除；正向首次作业至门禁耗时 60 秒，对比指定 43 分 06 秒基线减少约 97.68%。最终归档 Head 的运行结果追加 PR 描述；main 后置和独立手动完整运行尚未全部结束，不提前记录成功。完整身份、状态、限制及 CI-01–CI-16 见 [合并后验收归档](PROJECT-HANDOFF-HISTORY.md#eng-01a-合并后运行验收)。此前快照保留历史语境，受限的治理文档更新另行登记。

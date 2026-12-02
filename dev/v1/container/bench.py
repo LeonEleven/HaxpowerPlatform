@@ -96,6 +96,9 @@ def secret_command(target):
     args = json.load(sys.stdin)
     require(args[0] in ({"new-site", "restore", "drop-site"} if IS_DEMO else {"new-site", "restore"}),
             "unexpected privileged Bench action")
+    if args[0] == "drop-site":
+        require(args == ["drop-site", SITE, "--no-backup", "--db-root-password", "@db-root@"]
+                and target == SITE and check_targets(), "unexpected privileged DEMO drop target")
     sys.argv = ["bench", "frappe", "--site", target, *[
         SECRET_MARKERS[arg].read_text().strip() if arg in SECRET_MARKERS else arg for arg in args
     ]]

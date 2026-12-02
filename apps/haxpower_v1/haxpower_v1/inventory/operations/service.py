@@ -9,7 +9,7 @@ from uuid import uuid4
 import frappe
 from frappe.utils import now_datetime
 
-from ...access import demo, policy
+from ...access import demo, demo_requests, policy
 from ...approval import policy as approval_policy
 from ...catalog.validation import IDENTIFIER, KEY
 from ..batch.dto import BatchError, BatchKind
@@ -478,6 +478,7 @@ def _create_draft(command, action, *, notes=""):
                      reason=command.reason if action.final_status == "In Transit" else None)
         for line in draft.lines:
             _insert_line(command.document_id, line, action)
+        demo_requests.capture(command.company, "draft", command)
         _commit(database)
     return command
 

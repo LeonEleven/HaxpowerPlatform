@@ -81,7 +81,7 @@ jobs:
 
   persistent-demo-lifecycle:
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     outputs:
       candidate: ${{ steps.receipt.outputs.candidate }}
       binding: ${{ steps.receipt.outputs.binding }}
@@ -96,7 +96,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/hp-v1-demo-evidence"
           python3 .github/ci/classify_changes.py --evidence "$RUNNER_TEMP/hp-v1-demo-evidence/classification.json"
           python3 .github/ci/demo_suite.py preflight
-      - name: Exercise formal DEMO initialization, runtime, backup and restore
+      - name: Exercise DEMO initialization, CLI retries, backup, restore and rebuild recovery
         run: exec python3 .github/ci/demo_suite.py test
       - name: Remove only acceptance resources created on this hosted runner
         if: always()

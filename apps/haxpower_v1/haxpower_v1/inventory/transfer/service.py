@@ -92,12 +92,16 @@ def create_draft(payload: TransferDraftInput) -> TransferDraft:
     lines = tuple(_line(line, number, uuid4().hex) for number, line in enumerate(payload.lines, 1))
     command = Command(payload.company, uuid4().hex, 1, uuid4().hex, lines, payload.reason)
     draft = _create_draft(command, _action(candidate), notes=payload.notes)
+    return _draft_view(draft, payload.notes)
+
+
+def _draft_view(draft, notes):
     public = tuple(
         TransferLine(line.sku_id, line.source, line.target, batch_input(line), line.quantity, line.uom,
                      line.reason, line.notes, line.line_id)
         for line in sorted(draft.lines, key=lambda line: line.line_no)
     )
-    return TransferDraft(draft.company, draft.document_id, draft.expected_revision, public, draft.reason, payload.notes)
+    return TransferDraft(draft.company, draft.document_id, draft.expected_revision, public, draft.reason, notes)
 
 
 def revise_draft(draft: TransferDraft) -> TransferDraft:

@@ -138,6 +138,23 @@ def _environment():
         policy.deny()
 
 
+def ready_generation():
+    """Verify the fixed backend identity for DEMO request coordination."""
+    _environment()
+    state = _private_json(LIFECYCLE)
+    registry = _private_json(REGISTRY)
+    generation = state.get("generation")
+    actor = policy.active_actor()
+    users = registry.get("users")
+    if (state.get("phase") != "READY" or not isinstance(generation, str)
+            or not re.fullmatch(r"[a-f0-9]{32}", generation)
+            or registry.get("generation") != generation or registry.get("company") != COMPANY
+            or not isinstance(users, dict) or users.get(actor) not in ACCOUNTS
+            or actor != address(users[actor]) or not policy._scope(company=COMPANY)):
+        policy.deny()
+    return generation
+
+
 def _verify(context, *, locked=False, operation=True):
     if (not context.lease.active or context.thread != get_ident() or context.database is not frappe.local.db
             or context.actor != frappe.session.user):

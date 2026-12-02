@@ -5,15 +5,17 @@ import json
 
 from demo_initialize import COMPANY, as_account
 from identity import require
-from haxpower_v1.access import demo
+from haxpower_v1.access import demo, demo_requests
 from haxpower_v1.approval import service as approvals
 from haxpower_v1.inventory.corrections import service as corrections
 from haxpower_v1.inventory.issue import service as issues
-from haxpower_v1.inventory.issue.dto import IssueDraftInput, IssueLineInput, SubmitIssue
+from haxpower_v1.inventory.issue.dto import IssueDraft, IssueDraftInput, IssueLineInput, SubmitIssue
+from haxpower_v1.inventory.operations.dto import Command, Line
+from haxpower_v1.inventory.operations.quantity import canonical_quantity
 from haxpower_v1.inventory.receipt import service as receipts
-from haxpower_v1.inventory.receipt.dto import ReceiptDraftInput, ReceiptLineInput, SubmitReceipt
+from haxpower_v1.inventory.receipt.dto import ReceiptDraft, ReceiptDraftInput, ReceiptLineInput, SubmitReceipt
 from haxpower_v1.inventory.stock_count import service as counts
-from haxpower_v1.inventory.stock_count.dto import Actual, CompleteCount, CreateCount, Scope
+from haxpower_v1.inventory.stock_count.dto import Actual, CompleteCount, CountLine, CountTask, CreateCount, Scope
 from haxpower_v1.inventory.transfer import service as transfers
 from haxpower_v1.inventory.transfer.dto import (
     DispatchTransfer, ReceiveTransfer, TransferDraftInput, TransferLineInput, TransferQuantity,
@@ -27,18 +29,46 @@ CAPABILITIES = {
 }
 
 
+def checkpoint(request, field, build, restore):
+    identity, saved = request
+    if field in saved:
+        return restore(saved[field])
+    with demo_requests.save_with_operation(identity, field):
+        return build()
+
+
+def stock_draft(action, key, payload, create, restore):
+    request = demo_requests.open_request(action, key, asdict(payload))
+    return checkpoint(request, "draft", lambda: create(payload), lambda saved: restore(Command(
+        **dict(saved, lines=tuple(Line(**line) for line in saved["lines"])),
+    )))
+
+
+def normalized_lines(lines, line_type):
+    return tuple(replace(line, quantity=canonical_quantity(line.quantity))
+                 for line in (line_type(**row) for row in lines))
+
+
 def receipt(key, lines, reason):
-    draft = receipts.create_draft(ReceiptDraftInput(COMPANY, tuple(ReceiptLineInput(**row) for row in lines), reason))
+    payload = ReceiptDraftInput(COMPANY, normalized_lines(lines, ReceiptLineInput), reason)
+    draft = stock_draft("receipt", key, payload, receipts.create_draft,
+                        lambda row: ReceiptDraft(row.company, row.document_id, row.expected_revision,
+                                                 receipts._public_lines(row.lines), row.reason))
     return receipts.submit(SubmitReceipt(draft, key))
 
 
 def issue(key, lines, reason):
-    draft = issues.create_draft(IssueDraftInput(COMPANY, tuple(IssueLineInput(**row) for row in lines), reason))
+    payload = IssueDraftInput(COMPANY, normalized_lines(lines, IssueLineInput), reason)
+    draft = stock_draft("issue", key, payload, issues.create_draft,
+                        lambda row: IssueDraft(row.company, row.document_id, row.expected_revision,
+                                               issues._public_lines(row.lines), row.reason))
     return issues.submit(SubmitIssue(draft, key))
 
 
 def transfer(key, lines, reason):
-    draft = transfers.create_draft(TransferDraftInput(COMPANY, tuple(TransferLineInput(**row) for row in lines), reason))
+    payload = TransferDraftInput(COMPANY, normalized_lines(lines, TransferLineInput), reason)
+    draft = stock_draft("transfer", key, payload, transfers.create_draft,
+                        lambda row: transfers._draft_view(row, payload.notes))
     command = DispatchTransfer(draft, key)
     submitted = transfers.submit(command)
     if submitted.status == "Ready to Dispatch":
@@ -55,9 +85,17 @@ def receive_transfer(key, transfer_id, revision, lines, reason=""):
 
 
 def count(key, location_id, sku_id, batch, actual, reason):
-    task = counts.create(CreateCount(COMPANY, location_id, Scope.BUCKET, sku_id, batch))
+    payload = CreateCount(COMPANY, location_id, Scope.BUCKET, sku_id, batch)
+    actual = canonical_quantity(actual)
+    request = demo_requests.open_request("count", key, [asdict(payload), actual, reason])
+
+    def view(value):
+        return CountTask(**dict(value, lines=tuple(CountLine(**row) for row in value["lines"])))
+
+    task = checkpoint(request, "draft", lambda: counts.create(payload), view)
     line, = task.lines
-    task = counts.record(COMPANY, task.task_id, task.revision, (Actual(line.line_id, actual),))
+    task = checkpoint(request, "recorded",
+                      lambda: counts.record(COMPANY, task.task_id, task.revision, (Actual(line.line_id, actual),)), view)
     return counts.complete(CompleteCount(task, key, reason))
 
 
@@ -70,8 +108,11 @@ def approve_correction(key, document_id, submission_id, revision, reason=""):
 
 
 def request_correction(key, original_operation, adjustments, reason):
-    draft = corrections.save_draft(COMPANY, original_operation, tuple(corrections.Adjustment(**r) for r in adjustments),
-                                   reason)
+    adjustments = normalized_lines(adjustments, corrections.Adjustment)
+    request = demo_requests.open_request("request-correction", key,
+                                         [original_operation, [asdict(row) for row in adjustments], reason])
+    draft = checkpoint(request, "draft", lambda: corrections.save_draft(COMPANY, original_operation, adjustments, reason),
+                       lambda saved: corrections.Result(**saved))
     return corrections.submit(corrections.Submission(COMPANY, draft.document_id, draft.revision, key))
 
 

@@ -448,7 +448,8 @@ class Shell(unittest.TestCase):
             self.assertIn(command,full)
         for suite in ['integration-regression','opening-scale']:
             self.assertIn('V1_SUITE: '+suite,workflow)
-        self.assertEqual(workflow.count('timeout-minutes: 90'),3)
+        self.assertEqual(workflow.count('timeout-minutes: 90'),2)
+        self.assertIn('persistent-demo-lifecycle:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 150',workflow)
         self.assertEqual(workflow.count('persist-credentials: false'),3)
 
 

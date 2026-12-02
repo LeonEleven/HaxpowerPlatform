@@ -505,14 +505,16 @@ def main():
                                            "demo"))
     parser.add_argument("demo_action", nargs="?", choices=("config", "preflight", "status", "init", "start", "stop",
                                                            "restart", "backup", "reset", "restore", "rebuild",
-                                                           "facts", "post", "recover-opening"))
+                                                           "facts", "post", "recover-opening", "recover-rebuild"))
     parser.add_argument("--confirm")
     parser.add_argument("--backup-id")
+    parser.add_argument("--transition-id")
     args = parser.parse_args()
     if (args.action == "demo") != (args.demo_action is not None):
         parser.error("a DEMO action is required only for the demo command")
-    if ((args.confirm is not None and args.demo_action not in {"reset", "restore", "rebuild"})
-            or (args.backup_id is not None) != (args.demo_action == "restore")):
+    if ((args.confirm is not None and args.demo_action not in {"reset", "restore", "rebuild", "recover-rebuild"})
+            or (args.backup_id is not None) != (args.demo_action == "restore")
+            or (args.transition_id is not None) != (args.demo_action == "recover-rebuild")):
         parser.error("invalid DEMO confirmation or backup options")
     try:
         if args.action == "demo":
@@ -524,7 +526,8 @@ def main():
                                "HP_V1_SOCKET_PORT": socket_port}, demo=True)
             from demo import Lifecycle
 
-            Lifecycle(project).execute(args.demo_action, confirm=args.confirm, backup_id=args.backup_id)
+            Lifecycle(project).execute(args.demo_action, confirm=args.confirm, backup_id=args.backup_id,
+                                       transition_id=args.transition_id)
         else:
             Project(options()).operate(args.action)
     except subprocess.CalledProcessError as error:

@@ -1,0 +1,15 @@
+{
+ "doctype": "DocType",
+ "name": "HP V1 Demo Request",
+ "module": "HP V1",
+ "engine": "InnoDB",
+ "field_order": ["payload_digest", "draft", "recorded"],
+ "fields": [
+  {"fieldname": "payload_digest", "label": "Payload Digest", "fieldtype": "Data", "read_only": 1},
+  {"fieldname": "draft", "label": "Draft", "fieldtype": "Long Text", "read_only": 1},
+  {"fieldname": "recorded", "label": "Recorded Count", "fieldtype": "Long Text", "read_only": 1}
+ ],
+ "allow_rename": 0,
+ "autoname": "hash",
+ "permissions": []
+}

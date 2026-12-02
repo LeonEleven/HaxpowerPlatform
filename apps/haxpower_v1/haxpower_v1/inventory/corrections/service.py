@@ -12,7 +12,7 @@ import frappe
 
 from ..batch.authorization import is_operational_sku
 
-from ...access import demo, policy
+from ...access import demo, demo_requests, policy
 from ...adapters.erpnext import issue, receipt
 from ...catalog.initial_configuration import FORMAL_UNIT_LIMITS
 from ...approval import SUBMISSION
@@ -212,8 +212,10 @@ def save_draft(company, original_operation, adjustments, reason, *, correction_i
                           (approvals.encode(mapping), replacement_required, correction_id))
         for line in lines:
             kernel._insert_line(correction_id, line, _DRAFT_ACTION)
+        result = Result(correction_id, None, revision, "Draft" if not previous else document.status)
+        demo_requests.capture(company, "draft", result)
         kernel._commit(database)
-        return Result(correction_id, None, revision, "Draft" if not previous else document.status)
+        return result
 
 
 @dataclass(frozen=True)

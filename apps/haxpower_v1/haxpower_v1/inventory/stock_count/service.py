@@ -14,7 +14,7 @@ import frappe
 from ..batch.authorization import is_operational_sku
 from frappe.utils import now_datetime
 
-from ...access import demo
+from ...access import demo, demo_requests
 from ...catalog.initial_configuration import FORMAL_UNIT_LIMITS
 from ...access import policy
 from ...adapters.erpnext import stock_count as native
@@ -215,6 +215,7 @@ def create(payload):
         with connection(read_committed=True) as db:
             lock_stock_writes(payload.company)
             result = _create(payload)
+            demo_requests.capture(payload.company, 'draft', result)
             _commit(db)
             return result
     except BatchError as error:
@@ -273,6 +274,7 @@ def record(company, task_id, revision, actuals):
                       (frappe.session.user,now,task_id))
         _revision(document)
         result = _view(*_head(company,task_id),_rows(task_id))
+        demo_requests.capture(company, 'recorded', result)
         _commit(db)
         return result
 

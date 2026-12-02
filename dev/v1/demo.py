@@ -81,6 +81,8 @@ class Lifecycle:
         self.root = project.state
         self.journal = self.root / "demo.json"
         self.backups = self.root / "backups"
+        self.transitions = self.root / "rebuilds"
+        self.pending = self.root / "rebuild-pending.json"
 
     def site(self, action, *, payload=None, incoming=None, output=None, capture=False):
         command = (*self.project.compose, "exec", "-T", "bench", "python", "/opt/hp-v1/bench.py", f"demo-{action}")
@@ -121,6 +123,9 @@ class Lifecycle:
                         data = "READY_UNVERIFIED"
                 except (OSError, ValueError, subprocess.CalledProcessError):
                     data = "BLOCKED"
+        pending = read(self.pending) if self.pending.exists() or self.pending.is_symlink() else None
+        if pending:
+            data = "BLOCKED"
         if preflight:
             self.project.check_ports(containers)
         print(json.dumps({
@@ -128,6 +133,7 @@ class Lifecycle:
             "loopback": [int(self.project.web), int(self.project.socket)],
             "data": data, "services": resource_names, "resources": sorted(persisted),
             "state_directory_present": state_present,
+            "rebuild_transition": pending["id"] if pending else None,
         }, sort_keys=True))
 
     @contextmanager
@@ -300,6 +306,103 @@ class Lifecycle:
             result = self.project.dc("exec", "-T", name, "redis-cli", "FLUSHALL", capture=True)
             require(result.strip() == "OK", "could not invalidate the isolated DEMO Redis service")
 
+    def account_file(self, state):
+        return self.root / f"accounts-{state['generation']}.json"
+
+    def prepare_rebuild(self, state, snapshot):
+        """Persist the recovery contract before allowing the site to be dropped."""
+        baseline = self.check_backup(state, state["baseline"], kind="BASELINE")
+        archive = self.check_backup(state, snapshot, kind="SNAPSHOT")
+        self.transitions.mkdir(mode=0o700, exist_ok=True)
+        protected(self.transitions, directory=True)
+        record = {
+            "id": uuid4().hex, "old": dict(state, phase="READY"),
+            "new": dict(state, phase="INITIALIZING", generation=uuid4().hex, baseline=uuid4().hex),
+            "snapshot": snapshot, "snapshot_sha256": checksum(archive), "baseline_sha256": checksum(baseline),
+            "accounts_sha256": checksum(self.account_file(state)),
+        }
+        write(self.transitions / f"{record['id']}.json", record)
+        write(self.pending, {"id": record["id"], "action": "rebuild"})
+        print(json.dumps({"rebuild_transition": record["id"], "snapshot": snapshot}), flush=True)
+        return record
+
+    def finish_rebuild(self, record):
+        self.site("rebuild", payload={"transition": record["id"], "previous": record["old"]["generation"],
+                                      "generation": record["new"]["generation"]})
+        write(self.journal, record["new"])
+        self.finish_initialization(record["new"])
+        self.complete_rebuild()
+
+    def complete_rebuild(self):
+        self.pending.unlink()
+        fd = os.open(self.root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def recover_rebuild(self, state, identity):
+        require(re.fullmatch("[a-f0-9]{32}", identity or ""), "invalid DEMO rebuild transition ID")
+        protected(self.transitions, directory=True)
+        record = read(self.transitions / f"{identity}.json")
+        require(record["id"] == identity, "DEMO rebuild transition identity differs")
+        for generation in (record["old"], record["new"]):
+            self.verify_state(generation)
+        require(state["generation"] in {record[k]["generation"] for k in ("old", "new")},
+                "current DEMO generation is unrelated to the rebuild transition")
+        pending = read(self.pending) if self.pending.exists() or self.pending.is_symlink() else None
+        require(not pending or pending["id"] == identity, "another DEMO rebuild transition is pending")
+        old = record["old"]
+        target = self.check_backup(old, record["snapshot"], kind="SNAPSHOT")
+        baseline = self.check_backup(old, old["baseline"], kind="BASELINE")
+        require(checksum(target) == record["snapshot_sha256"] and checksum(baseline) == record["baseline_sha256"]
+                and checksum(self.account_file(old)) == record["accounts_sha256"],
+                "DEMO rebuild recovery material differs")
+        containers, persisted = self.resources()
+        if not pending:
+            require(state["phase"] == "READY" and state["generation"] == record["new"]["generation"],
+                    "completed rebuild recovery requires its current new generation")
+            self.start_base()
+            self.site("check", payload={"generation": state["generation"]})
+            self.freeze()
+            pending = {"id": identity, "action": "recover", "saving_current": True}
+            write(self.pending, pending)
+        elif pending.get("saving_current"):
+            self.start_base()
+            if state["phase"] == "READY":
+                self.site("check", payload={"generation": state["generation"]})
+            self.freeze()
+        if pending.get("saving_current"):
+            state = self.phase(state, "RESTORING")
+            displaced = uuid4().hex
+            self.make_backup(state, displaced, "SNAPSHOT")
+            write(self.pending, {"id": identity, "action": "recover", "displaced_snapshot": displaced})
+        else:
+            write(self.pending, dict(pending, action="recover"))
+        write(self.journal, dict(state, phase="BLOCKED"))
+        # An interrupted drop or install may leave either database incomplete.
+        # Replace only the verified fixed project's services and volumes. Host
+        # archives and both generations' account files are outside those volumes.
+        for name in ("db-root", "site-admin"):
+            require((self.root / name).is_file(), "DEMO recovery credential material is missing")
+        self.project.credential_files(containers or persisted)
+        self.resources()
+        self.project.dc("--profile", "*", "down", "--volumes")
+        require(not any(self.resources()), "owned DEMO resources remain after recovery teardown")
+        self.project.check_ports({})
+        self.project.dc("run", "--rm", "--no-deps", "-T", "volume-init")
+        self.project.dc("up", "-d", "--wait", "--wait-timeout", "180", *BASE)
+        self.project.verify_database_services()
+        self.site("install", payload={"generation": old["generation"]})
+        self.site("drain-initial-queue")
+        self.verify_empty_queue()
+        restored = self.phase(old, "RESTORING")
+        with target.open("rb") as incoming:
+            self.site("restore", incoming=incoming)
+        self.verify_empty_queue()
+        self.phase(restored, "READY")
+        self.complete_rebuild()
+
     def mutate(self, action, state, backup_id):
         prior = self.running()
         self.start_base()
@@ -315,28 +418,27 @@ class Lifecycle:
             self.freeze()
             state = self.phase(state, phase)
             if not originally_blocked:
-                self.make_backup(state, uuid4().hex, "SNAPSHOT")
-            if action in {"reset", "restore", "rebuild"}:
+                snapshot = uuid4().hex
+                self.make_backup(state, snapshot, "SNAPSHOT")
+            if action == "rebuild":
+                record = self.prepare_rebuild(state, snapshot)
+                self.clear_redis()
+                self.finish_rebuild(record)
+                return
+            if action in {"reset", "restore"}:
                 self.clear_redis()
             if action in {"reset", "restore"}:
                 with target.open("rb") as incoming:
                     self.site(action, incoming=incoming)
                 self.verify_empty_queue()
-            elif action == "rebuild":
-                new = dict(state, generation=uuid4().hex, baseline=uuid4().hex, phase="INITIALIZING")
-                self.site("rebuild", payload={"previous": state["generation"], "generation": new["generation"]})
-                state = new
-                write(self.journal, state)
-                self.finish_initialization(state)
-                return
             self.phase(state, "READY")
             if set(RUNTIME) <= prior:
                 self.start(state)
         except BaseException:
-            self.blocked(state)
+            self.blocked(read(self.journal))
             raise
 
-    def execute(self, action, *, confirm, backup_id):
+    def execute(self, action, *, confirm, backup_id, transition_id=None):
         self.project.config()
         if action == "config":
             print(f"Configuration verified for {self.project.project} / {self.project.site}")
@@ -344,7 +446,7 @@ class Lifecycle:
         if action in {"status", "preflight"}:
             self.display(preflight=action == "preflight")
             return
-        if action in {"reset", "restore", "rebuild"}:
+        if action in {"reset", "restore", "rebuild", "recover-rebuild"}:
             require(confirm == self.project.site, f"explicit confirmation required: --confirm {self.project.site}")
         if action == "init":
             self.initialize()
@@ -356,6 +458,11 @@ class Lifecycle:
                 self.project.dc("--profile", "*", "stop")
                 return
             self.verify_state(state)
+            if action == "recover-rebuild":
+                self.recover_rebuild(state, transition_id)
+                return
+            require(not self.pending.exists() and not self.pending.is_symlink(),
+                    "DEMO rebuild transition pending; use recover-rebuild")
             if action == "recover-opening":
                 require(state["phase"] in {"INITIALIZING", "RESTORING", "BLOCKED"},
                         "opening recovery requires fenced DEMO data")
