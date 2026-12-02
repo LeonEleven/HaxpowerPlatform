@@ -2,6 +2,14 @@
 
 ## 当前状态
 
+**2026-12-02（Asia/Shanghai）第五个架构会话最终交接。** V1-17D R01–R03 全部通过最终架构复审。D01–D19 的验收结果按实际执行环境和对应证据记录。D20 为文档及实际运行证据归档。项目负责人于 15:57:08（UTC+8）手动合并 PR #43。main 为 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`，App 为 0.23.0。最终 Head `25e921b861559f6ec6bcc5b572ce87083a50fa14`，实际候选 `5ad141a0d82f6743f478e96601a9dc4dabd21e26`。最终 PR CI `46824305619` attempt 1 整体成功，main 后置 CI `46836932011` attempt 1 的三个完整作业及 `v1-baseline-result` 全部成功。 [PR #43](https://github.com/LeonEleven/HaxpowerPlatform/pull/43) · [PR CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46824305619) · [main 后置 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46836932011) · [逐项验收证据](V1-17D-PERSISTENT-DEMO.md#工程验收)
+
+**长期 DEMO 本机验收。** 负责人已亲自在浏览器登录并确认登录会话、授权仓库和库存查询三个只读接口符合预期。原生后台的权限提示仍待定位。运行记录显示 8 个服务、17 个合成账号，Frappe 和 ERPNext 均为 16.55.0。DEMO 获批 T0 为 2026-12-02 16:25:22（UTC+8），期初 `RECONCILED`，独立报告 `VERIFIED`，DEMO `READY`。正常停启前后的 facts JSON 逐字节一致。Excel 实际文件下载、长期 DEMO 新建 SNAPSHOT 及破坏性恢复未执行，恢复能力已通过一次性隔离环境验收。正式生产 `RELEASED` 尚未授权。 [数据与验收归档](PROJECT-HANDOFF-HISTORY.md#v1-17d-最终交付归档) · [本地 DEMO 日常使用手册](../dev/v1/README.md#本地-demo-日常使用手册)
+
+**ENG-01 与 ENG-01A 完成。** PR #41、#42 已由负责人手动合并，main 分支保护启用，唯一必需检查为 `v1-required-gate`。L1 采用明确文档白名单，L2 暂不启用，未知路径与核心代码走 L3。完整验证包含三个并行作业。真实 L1 最终工作流耗时 69 秒，作业跨度 65 秒，按工作流同口径比 PR #39 的 43 分 06 秒减少约 97.33%。手动完整运行及 main 后置运行均已有成功证据。严格更新及实际合并阻断等边界行为仍待验。 [CI 策略](CI-STRATEGY.md) · [ENG-01 最终运行证据](PROJECT-HANDOFF-HISTORY.md#eng-01-最终运行证据)
+
+### 此前阶段快照
+
 **2026-12-02 V1-17D 第一轮架构审查。** [Draft PR #43](https://github.com/LeonEleven/HaxpowerPlatform/pull/43) 的运行 `46789695655` 通过三项完整作业和统一门禁，主要设计获得认可。补充修复已在一次性本地站验证完整重建、两个中断窗口及旧代次恢复，并实测五类组合业务请求协调。旧代次两次中断恢复及成功重建后回退均恢复 967 条有效原生流水，新代次初始化 959 条并继续入库至 960 条。新候选收据随原 Draft PR 核对，下一步为架构复审。ENG-01 main 后置运行 `46693647068` 已整体成功，核实两项重型收据与 `v1-baseline-result`。 [DEMO 契约及实测](V1-17D-PERSISTENT-DEMO.md#第一轮补充本地验收) · [ENG-01 证明](PROJECT-HANDOFF-HISTORY.md#eng-01-最终运行证据)
 
 **2026-12-02 V1-17D 实施快照。** 项目负责人已授权 V1-17D，开发基线为 PR #42 的合并提交 `01dc0bd951d995b1ea87a58143be054c4928c2f5`。当前 App：`0.23.0`。工程真实验收及未完成项见 [DEMO 文档](V1-17D-PERSISTENT-DEMO.md)。ENG-01 两项长运行及 PR #42 的 L1 验收已核实。 [ENG-01 最终证据](PROJECT-HANDOFF-HISTORY.md#eng-01-最终运行证据)
@@ -58,13 +66,32 @@ PR #34 于 17:13:22（UTC+8）合入 main，交接基线为 `1e88c24b75474facaa9
 | B12 已批准 | 正式配置、显式零估值、统一 T0、补录、重估、关闭期间及配置治理。实际生产设置、V1-22 签定的生产 T0 和发布验收待完成。 [B12 与 B10-07 补充规则](DECISIONS.md#13-b12-与-b10-07-补充规则2026-11-29) |
 | B04、B11 待确认 | 同仓跨库位与接收岗位。阿里云部署、备份、加密、RPO/RTO、监控和回退职责。 [业务确认清单](PRODUCTION-READINESS-GAPS.md#业务确认清单) |
 
-## 旧系统迁移与下一阶段
+## 旧系统迁移
 
 旧系统库存及流水曾经由数据库直接修改。正式迁移以冻结并经专项签核的实盘为准，旧账只供参考，旧系统历史以只读方式保留。先准备正式主数据并全面使用新编码（规格 `P000001`，SKU `P000001-001`），旧编码长期可搜索。首次切换优先盲盘。旧状态代码和 `product_no` 的真实批次语义仍须可靠来源确认。旧资料背景及保护边界见历史交接。 [迁移规则](V1-16-PRODUCT-CONFIGURATION-AND-MIGRATION.md) · [旧系统资料背景](PROJECT-HANDOFF-HISTORY.md#旧系统资料与迁移背景)
 
-当前工程任务为已获授权的 V1-17D 独立本地持久化 DEMO。第五个 ChatGPT 架构与业务分析会话负责 V1-17D 的架构分析及获授权后的开发推进，随后负责 V1-18 浏览器登录、主数据和查询，以及 V1-19 浏览器库存操作与审批。后续沿用 V1-20 全链路、升级、容量和兼容性回归，V1-21 阿里云部署与恢复，V1-22 上线签核及切换。 [V1-17D 演示站规划](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划) · [任务边界](V1-DEVELOPMENT-BACKLOG.md#查询迁移界面与上线)
+## 第六个架构会话待办
 
-V1-17D 使用现有合成数据生成器，经正式主数据迁移、实盘冻结、专项签核、受控原生执行及独立逐桶对账初始化。演示环境须独立、本地、持久化，采用合成身份和独立演示授权，与 CI 和生产隔离。演示基线恢复和完整重新初始化须明确授权。普通启动及重启保留演示数据，禁止以直接修改库存底层表实现重置。浏览器业务功能归属 V1-18/19。 [V1-17D 批准范围](V1-17-REQUIREMENTS.md#v1-17d-已批准的演示站规划)
+### 优先设计长期 DEMO 与开发工作区隔离
+
+长期 DEMO 绑定已合并 App 0.23.0 和实际源码指纹。现有源码通过只读挂载共享，原 checkout 切换分支或修改源码可能改变正在运行的 DEMO 读到的文件。在授权 V1-18 开发前，先确定以下方案。本次仅登记待设计事项。
+
+- 固定长期 DEMO 的源码版本，评估采用独立 Git worktree 或独立 checkout 隔离开发分支，并明确开发、测试及预览环境。
+- 确定正式合并版本如何受控更新到长期 DEMO，包括更新前一致备份、迁移验证、失败阻断与数据保留。
+- 明确现有检出归属标签、固定资源身份和源码版本指纹的兼容要求，保护已有数据、凭据及备份。 [V1-17D 技术契约](V1-17D-PERSISTENT-DEMO.md)
+
+### V1-18 浏览器登录及查询
+
+V1-18 待架构设计和独立实施授权。规划包括专属登录页、登录后跳转、员工首页、导航和应用布局。业务界面覆盖产品档案及技术参数、库存查询及仓库/库位/批次展开、库存流水和相关报表、独立导出权限及 Excel 体验。明确权限拒绝、空数据、会话失效和加载失败的呈现，并确定前端架构、构建、测试和浏览器兼容性。
+
+进入设计时核查已批准的 B09 动态属性、多关键词、桌面 Chrome/Edge 优先和手机辅助等要求，确认待定的最低浏览器版本。前端遵循现有正式 HTTP 白名单和权限守卫，接口变更须经架构评审。 [B09 已批准范围](DECISIONS.md#11-b02-和-b09-查询权限及功能范围) · [员工 API](API-CONTRACTS.md)
+
+### 后续阶段
+
+- V1-19 包含浏览器库存业务写入、审批及纠错。新建合法演示 SKU 的库存授权在 V1-18/19 衔接设计。
+- V1-20 验证全链路、升级、容量、兼容性及跨版本恢复。当前 DEMO 的旧代次恢复只支持已登记重建转换。
+- V1-21 负责阿里云部署、运行及恢复。V1-22 负责正式上线签核和切换。
+- 真实员工、正式仓库配置、待确认业务规则和生产验收项继续依照现有文档追踪。 [开发 Backlog](V1-DEVELOPMENT-BACKLOG.md#查询迁移界面与上线) · [生产就绪差距](PRODUCTION-READINESS-GAPS.md)
 
 ## 生产风险与发布验收
 
@@ -80,7 +107,7 @@ V1-17D 使用现有合成数据生成器，经正式主数据迁移、实盘冻�
 
 [生产就绪差距](PRODUCTION-READINESS-GAPS.md) · [发布验收清单](V1-ACCEPTANCE-CHECKLIST.md)
 
-## 协作流程与第五个架构会话读取顺序
+## 协作流程与第六个架构会话读取顺序
 
 ChatGPT 与项目负责人澄清业务、分析架构、编写开发任务书。项目负责人确认业务规则及实施授权。Codex 按任务书使用独立任务分支及会话开发、测试、Commit、Push 并创建 Draft PR。ChatGPT 核查实际源码、提交和 CI；补充修复继续在原任务分支及 PR 完成。项目负责人手动合并。GitHub 仓库文档是长期项目事实与业务决策的主要来源，候选方案保持待确认，交接记录保留有日期的证据。
 
@@ -89,3 +116,4 @@ ChatGPT 与项目负责人澄清业务、分析架构、编写开发任务书。
 3. 阅读 [专项签核契约](V1-17A-OPENING-SIGNOFF.md)、[执行与恢复契约](V1-17B-OPENING-EXECUTION.md)、[公司对账契约](V1-17C-OPENING-RECONCILIATION.md) 及 [V1-17C 最终归档](PROJECT-HANDOFF-HISTORY.md#v1-17c-最终交付归档)，继承完整期初证据链。
 4. 阅读 [V1-17 需求与规划](V1-17-REQUIREMENTS.md)、[V1-16 需求及规划](V1-16-REQUIREMENTS.md)、[主数据迁移契约](V1-16B-MASTER-DATA-MIGRATION.md) 和 [期初冻结验证契约](V1-16C-OPENING-INVENTORY.md#服务和-v1-17-契约)，按需查阅 [产品模型](PRODUCT-MODEL.md)、[库存模型](INVENTORY-MODEL.md)、[权限](PERMISSIONS.md) 和 [API 契约](API-CONTRACTS.md)。
 5. 规划任务时阅读 [架构决策](ARCHITECTURE-DECISION-RECORD.md)、[适配边界](ERPNEXT-V1-ADAPTATION-BOUNDARIES.md)、[实施计划](V1-IMPLEMENTATION-PLAN.md)、[开发 Backlog](V1-DEVELOPMENT-BACKLOG.md) 和 [验收清单](V1-ACCEPTANCE-CHECKLIST.md)。需要复核既往用例时查阅 [历史交接](PROJECT-HANDOFF-HISTORY.md)。
+6. 阅读 [V1-17D 最终交付归档](PROJECT-HANDOFF-HISTORY.md#v1-17d-最终交付归档) 和 [本地 DEMO 日常使用手册](../dev/v1/README.md#本地-demo-日常使用手册)，先完成长期 DEMO 与开发工作区的隔离设计。

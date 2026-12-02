@@ -455,3 +455,46 @@ V1-17D 的架构规划仍已批准、实施仍须独立授权。本次未开始 
 | [46693647068](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46693647068) | push / 1 | `54be498e47ea27b0b034efc120da21c99f9138ae` | `v1-baseline-result` 成功 |
 
 `46693647068` 的 `full / isolated-install-and-migrate` 为 37 分 32 秒，`full / opening-scale-and-restore` 为 18 分 27 秒。下载的后置门禁制品确认两项凭据的候选均为 `54be498e47ea27b0b034efc120da21c99f9138ae`，运行绑定均为 `0e913ef04ef705d08544acb97deb95eddb443df4051fef2678385c0336498169`。严格更新以及失败非 Draft PR 的实际合并阻断仍待行为验证。 [CI 策略](CI-STRATEGY.md)
+
+
+### ENG-01A 最终 L1 与交付状态
+
+ENG-01 和 ENG-01A 工程交付已完成，PR #41、#42 由负责人手动合并。PR #42 的最终真实 L1 运行 `46700056328` 依白名单通过 classify、lightweight 和 `v1-required-gate`，完整作业按策略跳过。工作流创建至更新为 69 秒，首次作业启动至门禁结束为 65 秒。按创建至更新的同一口径，比 PR #39 的 43 分 06 秒减少约 97.33%。此前 63 秒工作流及 60 秒作业跨度对应较早的正向候选。手动完整与 main 后置证据见上表。 [PR #42](https://github.com/LeonEleven/HaxpowerPlatform/pull/42) · [最终 L1](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46700056328) · [PR #39 基线](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46638197596)
+
+L1 仅适用明确登记的文档，L2 暂不启用，未知和核心代码走 L3。当前完整套件并行验证 `isolated-install-and-migrate`、`opening-scale-and-restore` 和 `persistent-demo-lifecycle`。main 分支保护已启用，唯一必需检查为 `v1-required-gate`，由负责人手动合并。分支过期时的严格更新、非 Draft 失败 PR 的实际合并阻断及管理员等边界行为仍待验。 [CI 策略](CI-STRATEGY.md) · [保护配置与行为证据](#分支保护配置与行为证据分层)
+
+## V1-17D 最终交付归档
+
+### 架构审查及 GitHub 云端验收
+
+据第五个架构会话最终结论，R01–R03 补充修复全部通过架构复审。PR #43 于 2026-12-02 15:57:08（UTC+8）由项目负责人手动合并。GitHub 核实最终 Head 为 `25e921b861559f6ec6bcc5b572ce87083a50fa14`，合并提交为 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`。最终 PR CI 使用实际候选 `5ad141a0d82f6743f478e96601a9dc4dabd21e26`。 [PR #43](https://github.com/LeonEleven/HaxpowerPlatform/pull/43) · [V1-17D 工程验收](V1-17D-PERSISTENT-DEMO.md#工程验收)
+
+| 运行 | 事件及 attempt | 结果 |
+| --- | --- | --- |
+| [46824305619](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46824305619) | pull_request / 1 | classify、lightweight、三个完整作业及 `v1-required-gate` 全部成功 |
+| [46836932011](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46836932011) | main push / 1 | 三个完整作业及 `v1-baseline-result` 全部成功 |
+
+D01–D19 按验收表逐项记录，以一次性本机环境、云端运行和相应检查的实际结果为依据。D01–D06 覆盖固定环境身份、独立资源、凭据、回环监听、权限拒绝及角色与仓库范围。D07–D10 覆盖主数据迁移、冻结与独立签核、严格 T0 入账及独立逐桶对账。D11–D17 涵盖基线、停启、后端操作、快照恢复、重置、失败阻断及 HTTP 写入拒绝。D18 的两项既有完整工程作业已在最终候选成功，D19 在本机核对了锁定版本和已应用补丁，在云端验证源版本失配拒绝，并通过本地测试验证备份字节或来源版本不匹配时拒绝。D20 归档文档和实际运行证据，包括执行环境、证据链接、限制与未执行事项。 [D01–D20 证据表](V1-17D-PERSISTENT-DEMO.md#工程验收)
+
+一次性隔离环境已验证生命周期、备份及破坏性恢复，包括基线重置、指定快照恢复、重建和登记转换回退。D14 的云端独立恢复曾因空站私有目录缺失受阻，修复后由最终候选的生命周期作业复验通过。长期 DEMO 的 Excel 实际文件下载、创建新 SNAPSHOT 及破坏性恢复均未执行。
+
+### 长期 DEMO 本机运行记录
+
+本机已创建长期 DEMO，固定项目 `haxpower-v1-demo`、站点 `haxpower-v1-demo.localhost`、数据库 `hpv1_demo`。Web 为 `127.0.0.1:8102`，Socket.IO 为 `127.0.0.1:9102`。以下为本机实际运行及合成期初对账证据。 [日常使用手册](../dev/v1/README.md#本地-demo-日常使用手册)
+
+| 项目 | 实际结果 |
+| --- | --- |
+| 版本及进程 | App 0.23.0，Frappe / ERPNext 16.55.0，8 个运行服务 |
+| 合成账号及主数据 | 17 个演示账号，261 个产品规格，550 个品牌 SKU，3 个业务仓库，7 个叶级库位 |
+| 期初获批 T0 及状态 | 2026-12-02 16:25:22（UTC+8），报告 `VERIFIED`，期初 `RECONCILED`，DEMO `READY` |
+| 原生期初执行 | 11 个分组，初始有效原生流水 959 条，当前原生余额桶 958 个 |
+| 对账 | 1,000 个期初桶全部匹配，其中 44 个明确实盘零库存桶。差异、范围外库存桶及未解决执行尝试均为 0 |
+| 正常停启 | 从 `READY` 到停机 `READY_UNVERIFIED`，再回到 `READY`。停启前后 facts JSON 逐字节一致 |
+
+本地脱敏摘要记录独立对账报告 SHA-256 为 `c99c243bd80e547c1f37c2ca8ab2d0a947d9c201cfa7afb0bf57615170eca7a4`，facts JSON SHA-256 为 `fbcae82a62647ee497f2ce01d24be4c5d5891ef9481d24a463f8085df6e0c3a3`。BASELINE ID 为 `c8b8865ef88a4e8c8b247c8df4c27bff`，归档大小 8,683,520 字节，SHA-256 为 `d225fc4d6acbf0afeefaadb670a8cab19e46a5dc31b9445adf0bd68d883980e3`，与本机清单一致。
+
+### 项目负责人浏览器确认
+
+负责人亲自在原生 Frappe 页面登录，页面跳转后显示 `Haxpower access is denied.`。同一浏览器会话中的 `/api/method/frappe.auth.get_logged_user`、`/api/method/haxpower_v1.access.api.list_warehouses` 和 `/api/method/haxpower_v1.inventory.read.api.stock?limit=1` 均返回预期结果。实际验收确认登录会话、仓库授权及库存读取有效。原生后台具体被拒绝的请求仍待定位，疑似触发现有 HTTP 白名单。V1-18 负责专属登录后的跳转、员工首页及查询界面。 [登录与查询操作](../dev/v1/README.md#登录后确认查询可用)
+
+生产 `RELEASED` 尚未授权，正式员工库存数量 HTTP 写入保持关闭，A01–A19 及 G01–G12 继续追踪。第六个架构会话先设计长期 DEMO 与开发工作区隔离，V1-18 待独立实施授权。 [第六个架构会话待办](PROJECT-HANDOFF.md#第六个架构会话待办)

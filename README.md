@@ -1,6 +1,6 @@
 # HaxpowerPlatform
 
-HaxpowerPlatform 是面向船舶配件企业的库存管理平台。正式 V1 使用 ERPNext v16 和独立的 `haxpower_v1` Frappe App。V1-16A/B/C 已完成从主数据迁移到实盘冻结的合成演练。V1-17A/B/C 已完成工程交付并合入 main，App 基线为 0.22.0。V1-17C 交付独立公司逐桶对账和合成恢复演练。ENG-01 CI 治理已合入 main。V1-17D 独立本地持久化 DEMO 已获实施授权，候选 App 为 0.23.0。演示站命令及验收状态见 [DEMO 指南](docs/V1-17D-PERSISTENT-DEMO.md)。正式生产放行尚未授权。正式员工库存数量 HTTP 写入保持关闭。 [当前交接](docs/PROJECT-HANDOFF.md) · [V1-17 需求与规划](docs/V1-17-REQUIREMENTS.md) · [V1-17A 专项签核](docs/V1-17A-OPENING-SIGNOFF.md)
+HaxpowerPlatform 是面向船舶配件企业的库存管理平台。正式 V1 使用 ERPNext v16 和独立的 `haxpower_v1` Frappe App。V1-16A/B/C 已完成从主数据迁移到实盘冻结的合成演练。V1-17A/B/C/D 已完成工程交付并合入 main，App 当前为 0.23.0。ENG-01 和 ENG-01A 已完成，长期 DEMO 已通过负责人本机登录与库存查询验收。生产 `RELEASED` 尚未授权，正式员工库存数量 HTTP 写入保持关闭。 [当前交接](docs/PROJECT-HANDOFF.md) · [V1-17 需求与规划](docs/V1-17-REQUIREMENTS.md) · [V1-17A 专项签核](docs/V1-17A-OPENING-SIGNOFF.md)
 
 ## 项目目标
 
@@ -9,6 +9,8 @@ SKU、多仓库/库位、可空批次、库存流水、移库在途、可配置�
 只管理数量，不启用库存金额、成本或财务核算，但保留未来扩展点。
 
 ## 开发入口
+
+[本地 DEMO 日常使用手册](dev/v1/README.md#本地-demo-日常使用手册)涵盖登录、账号、停启、备份及故障排查。
 
 正式工程提供 [App 源码](apps/haxpower_v1)、[独立开发环境与迁移说明](dev/v1/README.md)、[CI 分层策略](docs/CI-STRATEGY.md) 和 [V1 工程 CI](.github/workflows/v1-engineering.yml)。目录维护契约见 [V1-02 规格](docs/PRODUCT-MODEL.md#12-v1-02-规格层实现) 和 [V1-03 品牌与 SKU](docs/PRODUCT-MODEL.md#13-v1-03-品牌库存-sku-和-item-映射)。
 
