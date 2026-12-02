@@ -431,7 +431,7 @@ App 0.23.0 使用 Frappe 登录页。负责人登录后看到原生后台提示 
 | `rebuild` 重新初始化 | `python3 dev/v1/v1.py demo rebuild --confirm haxpower-v1-demo.localhost` | 要求当前代次健康。停写后保存旧代次 SNAPSHOT 与转换记录，随后归档旧站并生成新代次、账号凭据和 BASELINE。成功后业务服务保持停止，按需单独执行 `start`。 |
 | `recover-rebuild` 按已登记转换恢复旧代次 | `python3 dev/v1/v1.py demo recover-rebuild --confirm haxpower-v1-demo.localhost --transition-id "$transition_id"` | 用 `read -r transition_id` 输入 `status` 或重建输出中的实际转换 ID。校验同一检出下的已登记转换、旧基线、旧 SNAPSHOT 和旧凭据摘要。可恢复中断的重建，或回退当前代次与该转换匹配的已完成重建。回退已完成重建前，工具会保存新代次 SNAPSHOT。恢复成功后按需 `start`。 |
 
-正常状态下，`reset` 和 `restore` 会在替换前另存当前 SNAPSHOT。已阻断或中断的状态可能无法自动保存替换前的数据，应先保留证据并与维护者确认恢复点。恢复后先查 `status`，在服务启动后用 `facts` 和只读查询复验。当前恢复能力绑定代次及兼容指纹，跨版本恢复留到 V1-20。 [恢复与重建契约](../../docs/V1-17D-PERSISTENT-DEMO.md#初始化恢复和状态) · [重建回退](../../docs/V1-17D-PERSISTENT-DEMO.md#第一轮架构审查后的重建与回退)
+正常状态下，`reset` 和 `restore` 会在替换前另存当前 SNAPSHOT。已阻断或中断的状态可能无法自动保存替换前的数据，应先保留证据并与维护者确认恢复点。恢复后先查 `status`，在服务启动后用 `facts` 和只读查询复验。当前恢复能力绑定代次及兼容指纹。Local UAT 的受控版本转换由 ENG-02B 规划，通用发布版本兼容验证归 V1-20。 [恢复与重建契约](../../docs/V1-17D-PERSISTENT-DEMO.md#初始化恢复和状态) · [重建回退](../../docs/V1-17D-PERSISTENT-DEMO.md#第一轮架构审查后的重建与回退)
 
 ### 状态和故障排查
 

@@ -135,7 +135,7 @@ HP_V1_PROJECT=haxpower-v1-ci-202612030201-1 HP_V1_WEB_PORT=8187 HP_V1_SOCKET_POR
 
 ## ENG-02A 本机验收
 
-同一已部署 Commit 的固定前后，`demo status` 为 READY，宿主 SHA 为 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`，宿主 fingerprint 为 `04940cde7810606800b462d1504c87e54a80df48b3359eba61bd6d6eddf3c7ec`，站点 fingerprint 为 `5c7e1067e231a68ad230c291c640755fc2003652928b9af3e2f194f0b799404e`。站点实测 Frappe/ERPNext 16.55.0，App 0.23.0。八个运行服务、三个卷和三个网络的身份、归属、挂载、端口和容器启动时间一致。无 pending transition。初次核查识别出原 checkout 所属的已停机普通 DEV、已停机的 ERPNext 实验项目以及部分仍运行的旧 CI 实验项目，均保留原状。
+固定前、固定后及任务改动后的三次本机核查中，`demo status` 为 READY，宿主 SHA 为 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`，宿主 fingerprint 为 `04940cde7810606800b462d1504c87e54a80df48b3359eba61bd6d6eddf3c7ec`，站点 fingerprint 为 `5c7e1067e231a68ad230c291c640755fc2003652928b9af3e2f194f0b799404e`。站点实测 Frappe/ERPNext 16.55.0，App 0.23.0。八个运行服务、三个卷和三个网络的身份、归属、挂载、端口和容器启动时间一致。无 pending transition。初次核查识别出原 checkout 所属的已停机普通 DEV、已停机的 ERPNext 实验项目以及部分仍运行的旧 CI 实验项目，均保留原状。
 
 原 generation 为 `1ac3453daa0d43a1ad83d61eac78b159`。唯一 BASELINE 为 `c8b8865ef88a4e8c8b247c8df4c27bff`，归档大小 8,683,520 字节，SHA-256 为 `d225fc4d6acbf0afeefaadb670a8cab19e46a5dc31b9445adf0bd68d883980e3`，manifest 与归档成员匹配。未发现历史 SNAPSHOT。凭据通过原实现模式核查和本机私有前后等值比较。
 
@@ -151,9 +151,11 @@ HP_V1_PROJECT=haxpower-v1-ci-202612030201-1 HP_V1_WEB_PORT=8187 HP_V1_SOCKET_POR
 | W06 | PASS | 已在临时真实 Git 仓库实测任务修改不影响原源码指纹。本机修改后再次核对原指纹。 |
 | W07 | PASS | 普通及优化模式拒绝空环境的任务 worktree DEMO 调用；原脚本真实 READY 核验通过。 |
 | W08 | PASS | 在真实一次性 Docker 项目上以另一临时 Git 检出核对资源，同名项目被既有归属守卫拒绝。任务清理反向测试覆盖所有者标签和跨路径挂载。 |
-| W09 | PASS | 实机运行独立临时项目 `haxpower-v1-ci-202612030201-1`。MariaDB、Bench、两套 Redis、持久卷、网络和独立生成的凭据均完成真实归属核查。完整 CI 结果由本任务 PR 记录。 |
-| W10 | PASS | 拒绝长期 DEMO URL、别名及保留端口，匹配已登记任务和归属 Web；浏览器接入归 V1-18A。 |
+| W09 | PASS | 实机运行独立临时项目 `haxpower-v1-ci-202612030201-1`。新装 Frappe/ERPNext 16.55.0 与 App 0.23.0，核验其独立数据库和数据库用户、Bench、两套 Redis、三个卷、三个网络及独立凭据。Web、Socket.IO 和错误 Host 冒烟通过。 |
+| W10 | PASS | 拒绝长期 DEMO URL、别名及保留端口，实机接受临时项目的归属 Web `http://127.0.0.1:8187`，返回该项目 Host。浏览器接入归 V1-18A。 |
 | W11 | PASS | 实机只读 facts 前后相等，以集合和摘要对照业务事实。 |
 | W12 | PASS HTTP / PENDING-MANUAL 浏览器 | 实机 `/login` 与认证 RPC 均为 200。普通 `demo-all` 会话三接口均为 200，仓库返回 3，库存返回 1 行。浏览器重验由负责人完成。 |
 | W13 | PASS | 管理器、私有登记、中文手册、架构决策及协作规则。 |
-| W14 | PASS | 本机仅保留原有长期 Local UAT，临时测试按归属清理。 |
+| W14 | PASS | 本机仅保留原长期 Local UAT。一次性站的容器、卷、网络和本地凭据均按归属清理。 |
+
+本地开发测试 40 项、治理测试 43 项在普通和 Python -O 模式均通过。完整 PR 差异和实际合并候选树本地复验均为 L3。GitHub Actions 作业和 `v1-required-gate` 结果随 Draft PR 记录。
