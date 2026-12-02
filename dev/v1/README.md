@@ -305,6 +305,143 @@ PR #33 审查补充仍为 0.19.0。盘点第 2 版由当前任务导出并核对
 
 治理测试命令为 `python3 -m unittest discover -s .github/ci/tests -v`，文档检查为 `python3 .github/ci/check_docs.py`，从仓库根运行；既有正式业务测试未减少。ENG-01 当前处于实施及 Draft PR 审查准备阶段，分支保护待合并后由负责人手动启用。
 
-## 本地持久化 DEMO
+## 本地 DEMO 日常使用手册
 
-DEMO 使用固定项目 `haxpower-v1-demo`、数据库 `hpv1_demo`、站点 `haxpower-v1-demo.localhost` 和回环端口 8102/9102。初次执行 `python3 dev/v1/v1.py demo preflight`，确认空环境后执行 `demo init`，再执行 `demo start`。运行、账号、查询、备份和明确授权的恢复命令见 [V1-17D 操作指南](../../docs/V1-17D-PERSISTENT-DEMO.md)。
+### 打开正确的 WSL 终端
+
+本机使用 Windows 11、WSL2 Ubuntu、Docker Desktop 和 VS Code 的 WSL 扩展。先在 Windows 启动 Docker Desktop，确认 Ubuntu 已启用 WSL 集成。用 Windows Terminal 的 Ubuntu 配置文件打开终端，粘贴以下命令。也可以在 VS Code 左下角确认显示 WSL: Ubuntu 后，选择「终端 → 新建终端」。
+
+```bash
+cd /home/h-goal/projects/HaxpowerPlatform
+pwd
+docker --context default version
+```
+
+`pwd` 应显示上述仓库路径，Docker 命令应显示 Client 和 Server。DEMO 固定使用本机 Unix socket 的 `default` context。请在这个 DEMO 所属的仓库根目录运行下文命令。Windows PowerShell、独立开发 checkout 和文档审查 checkout 都应另开终端。
+
+负责人使用的长期 DEMO 已初始化。平时用 `status` 查看状态，需要时用 `start` 打开。电脑重启后，先打开 Docker Desktop，再按需启动 DEMO。首次创建只适用于 `preflight` 确认 `UNINITIALIZED` 的空环境，依次执行 `preflight`、`init`、`start`。首次准备锁定镜像和上游依赖时需要网络。
+
+### 打开登录页
+
+在运行该 DEMO 的电脑上打开 [本地登录页](http://haxpower-v1-demo.localhost:8102/login)。Web 和 Socket.IO 都绑定本机回环地址，其他电脑无法访问。
+
+| 项目 | 固定值 |
+| --- | --- |
+| Docker Project | `haxpower-v1-demo` |
+| Site | `haxpower-v1-demo.localhost` |
+| Database | `hpv1_demo` |
+| Web | `127.0.0.1:8102` |
+| Socket.IO | `127.0.0.1:9102` |
+
+### 选择账号并在本机查看密码
+
+`ALL` 表示该演示公司的全部授权仓库，`W1` 表示仅授权 W1，`NONE` 表示没有仓库范围。仓库范围和操作权限分别检查。以下账号仅用于本地合成数据演示。
+
+| 角色标签 | 登录邮箱 | 权限概要 | 仓库范围 |
+| --- | --- | --- | --- |
+| `maintainer` | `demo-maintainer@example.invalid` | 系统维护、期初 T0 审批 | ALL |
+| `all` | `demo-all@example.invalid` | 产品、仓库及库存查询，独立导出 | ALL |
+| `selected` | `demo-selected@example.invalid` | 产品、仓库及库存查询 | W1 |
+| `none` | `demo-none@example.invalid` | 具备产品、仓库及库存查询操作权，仓库数据受空范围限制 | NONE |
+| `catalog` | `demo-catalog@example.invalid` | 产品查询、产品及参数维护 | ALL |
+| `operator` | `demo-operator@example.invalid` | 库存查询、入库、出库、移库及盘点 | ALL |
+| `selected-operator` | `demo-selected-operator@example.invalid` | 库存查询、入库、出库、移库及盘点 | W1 |
+| `approver` | `demo-approver@example.invalid` | 普通库存审批 | ALL |
+| `corrector` | `demo-corrector@example.invalid` | 专项纠错审批 | ALL |
+| `migration-operator` | `demo-migration-operator@example.invalid` | 合成主数据导入与执行、产品查询、产品及参数维护 | ALL |
+| `migration-reviewer` | `demo-migration-reviewer@example.invalid` | 合成主数据审核、产品查询 | ALL |
+| `preparer` | `demo-preparer@example.invalid` | 期初准备 | ALL |
+| `counter` | `demo-counter@example.invalid` | 期初盘点、独立导出能力 | ALL |
+| `reviewer` | `demo-reviewer@example.invalid` | 期初审核及冻结 | ALL |
+| `signer` | `demo-signer@example.invalid` | 期初专项签核 | ALL |
+| `executor` | `demo-executor@example.invalid` | 期初执行 | ALL |
+| `reconciler` | `demo-reconciler@example.invalid` | 独立期初对账 | ALL |
+
+邮箱格式为 `demo-角色标签@example.invalid`。例如，JSON 中的 `all` 对应 `demo-all@example.invalid`。审批、期初和库存操作仍受各自入口的限制。
+
+凭据位于 `dev/v1/.runtime/haxpower-v1-demo/accounts-<generation>.json`。先用 `status` 确认 `READY`，或在正常停机时确认 `READY_UNVERIFIED`。在同一 WSL 终端复制整段命令。它从本地状态登记取得当前代次，检查文件归属及权限，再用 VS Code 打开对应文件。终端只传递文件路径。
+
+```bash
+accounts_file="$(PYTHONPATH=dev/v1 python3 - <<'PYCODE'
+import re
+from pathlib import Path
+from demo import protected, read
+
+root = Path.cwd() / "dev/v1/.runtime/haxpower-v1-demo"
+protected(root, directory=True)
+state = read(root / "demo.json")
+pending = root / "rebuild-pending.json"
+generation = state["generation"]
+if state["phase"] != "READY" or pending.exists() or pending.is_symlink():
+    raise SystemExit("DEMO 未就绪，请先查看 demo status")
+if not re.fullmatch(r"[a-f0-9]{32}", generation):
+    raise SystemExit("DEMO 代次格式无效")
+path = root / f"accounts-{generation}.json"
+protected(path)
+print(path)
+PYCODE
+)" && code --reuse-window "$accounts_file"
+```
+
+在 VS Code 按 Ctrl+F 搜索带引号的标签，例如 `"all"`。该标签后面引号内的字符串就是密码。只复制字符串内容，去掉两侧双引号和末尾逗号，粘贴到登录页的密码框。登录后用 Ctrl+W 关闭凭据标签页。密码、Cookie、Token、数据库凭据及站点加密材料留在本机，避开截图、聊天、日志和 Git。App 0.23.0 的 DEMO CLI 尚无单独轮换密码的命令。重建会生成新代次和新账号凭据，会替换现有演示状态，详见恢复章节。
+
+### 登录后确认查询可用
+
+App 0.23.0 使用 Frappe 登录页。负责人登录后看到原生后台提示 `Haxpower access is denied.`。具体被拒绝的后台请求尚未定位，疑似触发现有 HTTP 白名单。若遇到同一提示，用刚登录的浏览器打开以下三个同站点地址，沿用同一会话。
+
+1. 登录用户接口应返回刚使用的邮箱。 [检查登录会话](http://haxpower-v1-demo.localhost:8102/api/method/frappe.auth.get_logged_user)
+2. 用 `all` 检查授权仓库范围。 [查看授权仓库](http://haxpower-v1-demo.localhost:8102/api/method/haxpower_v1.access.api.list_warehouses)
+3. 用 `all` 读取库存，`limit=1` 限制返回条数。 [查询库存](http://haxpower-v1-demo.localhost:8102/api/method/haxpower_v1.inventory.read.api.stock?limit=1)
+
+负责人已亲自确认三项结果符合预期，证明登录会话、仓库授权和库存读取正常。专属登录页、登录后跳转、员工首页及业务查询界面安排在 V1-18。保留现有 HTTP 白名单和权限守卫。
+
+### 日常命令速查
+
+以下命令均在 DEMO 所属仓库根目录执行。
+
+| 要做什么 | 命令 | 说明 |
+| --- | --- | --- |
+| 启动前检查 | `python3 dev/v1/v1.py demo preflight` | 检查本机 Docker、资源归属、数据状态及固定端口。 |
+| 查看状态 | `python3 dev/v1/v1.py demo status` | 同时查看 `data` 和各项 `services`。 |
+| 首次初始化 | `python3 dev/v1/v1.py demo init` | 仅用于确认无既有状态及资源的空环境。长期 DEMO 跳过此步。 |
+| 启动 | `python3 dev/v1/v1.py demo start` | 检查源码指纹、基线、站点和版本，再启动服务。 |
+| 停止 | `python3 dev/v1/v1.py demo stop` | 停止该项目服务，保留数据、凭据和备份。 |
+| 重启 | `python3 dev/v1/v1.py demo restart` | 重启业务运行服务并复验，保留持久数据。 |
+| 核对库存和权限摘要 | `python3 dev/v1/v1.py demo facts` | DEMO 启动后运行，读取库存、期初证据、权限等事实摘要。 |
+| 备份当前状态 | `python3 dev/v1/v1.py demo backup` | 留出维护窗口并保存返回的 SNAPSHOT ID。 |
+
+日常 `start` 和 `restart` 沿用已安装版本和当前数据，迁移和初始化另行执行。遇到源码或版本不匹配时，按原检出与已验证指纹排查，保留保护机制。
+
+### 备份和专项恢复
+
+`BASELINE` 是初始化完成且独立对账通过后建立的初始演示基线。日常 `backup` 会新增 `SNAPSHOT`，即当前数据的一致备份。备份协调停止业务运行服务并核查队列。成功后恢复备份前的业务运行状态，原本全停时仍按需要另行启动 Web，数据库、Redis 和 Bench 等基础服务可能已启动。失败时看错误和 `status`。备份在凭据目录下的 `backups/<备份 ID>/`，归档含站点私有文件和敏感配置，请保留目录的本机私有权限。
+
+**以下是会替换数据的专项操作。** 日常查询、停启和密码查看用不到这些命令。执行前取得明确授权，确认目标为原 checkout 的固定 DEMO，核对源码指纹、代次及备份完整性，预留停写时间。环境健康时先保存并登记一份 SNAPSHOT。每条命令根据具体目标单独执行。
+
+| 操作 | 命令 | 前提及影响 |
+| --- | --- | --- |
+| `reset` 恢复初始基线 | `python3 dev/v1/v1.py demo reset --confirm haxpower-v1-demo.localhost` | 校验当前代次的 BASELINE，替换当前数据并重新对账。 |
+| `restore` 恢复指定快照 | `python3 dev/v1/v1.py demo restore --confirm haxpower-v1-demo.localhost --backup-id "$snapshot_id"` | 先在当前终端把 `snapshot_id` 设为备份输出中的实际 32 位十六进制 ID，例如用 `read -r snapshot_id` 后粘贴。只接受本 DEMO 当前代次、匹配源码的 SNAPSHOT。快照之后的变动会从恢复后的数据中消失。 |
+| `rebuild` 重新初始化 | `python3 dev/v1/v1.py demo rebuild --confirm haxpower-v1-demo.localhost` | 要求当前代次健康。停写后保存旧代次 SNAPSHOT 与转换记录，随后归档旧站并生成新代次、账号凭据和 BASELINE。成功后按需执行 `start`。 |
+| `recover-rebuild` 按已登记转换恢复旧代次 | `python3 dev/v1/v1.py demo recover-rebuild --confirm haxpower-v1-demo.localhost --transition-id "$transition_id"` | 用 `read -r transition_id` 输入 `status` 或重建输出中的实际转换 ID。校验同一检出下的已登记转换、旧基线、旧 SNAPSHOT 和旧凭据摘要。可恢复中断的重建，或回退当前代次与该转换匹配的已完成重建。回退已完成重建前，工具会保存新代次 SNAPSHOT。恢复成功后按需 `start`。 |
+
+正常状态下，`reset` 和 `restore` 会在替换前另存当前 SNAPSHOT。已阻断或中断的状态可能无法自动保存替换前的数据，应先保留证据并确认恢复点。恢复后用 `status`、`facts` 和只读查询复验。当前恢复能力绑定代次及兼容指纹，跨版本恢复留到 V1-20。 [恢复与重建契约](../../docs/V1-17D-PERSISTENT-DEMO.md#初始化恢复和状态) · [重建回退](../../docs/V1-17D-PERSISTENT-DEMO.md#第一轮架构审查后的重建与回退)
+
+### 状态和故障排查
+
+| 状态或现象 | 判断和处理 |
+| --- | --- |
+| `READY` | 站点数据及基线已通过当前检查。结合 `services` 确认 Web 和 Socket.IO 正在运行。 |
+| `READY_UNVERIFIED` | 本机状态、源码指纹和基线检查通过，Bench 未运行，站点尚未在线核验。正常停机后可用 `start` 再查。 |
+| `UNINITIALIZED` | 当前检查未找到登记、容器或持久资源。长期 DEMO 出现此状态时，先核对仓库路径、WSL 集成和 Docker 目标。 |
+| `BLOCKED` | 可能存在中断、检查失败或已有资源缺少登记。保留原始报错和 `status`，检查有无 `rebuild_transition`，按已登记转换或已核实备份处理。 |
+| `VERSION_MISMATCH` | 当前源码指纹与已登记 DEMO 不匹配。核对原 checkout 与对应源码版本，先暂停该 checkout 的开发改动。受控更新和跨版本恢复另行设计。 |
+| Docker Desktop 未启动 | 启动 Docker Desktop，等引擎就绪后，在同一个 Ubuntu 终端运行 `docker --context default version`。 |
+| WSL 集成异常 | 在 Docker Desktop 的 Resources → WSL Integration 确认已启用对应 Ubuntu，重新打开 WSL 终端，再检查 Docker Server。 |
+| `error getting credentials` 或 WSL VSock 超时 | 常见于首次镜像拉取。检查 Docker Desktop 和 WSL 集成是否正常，必要时在确认其他本机任务可中断后重启 Docker Desktop，再重做预检。保留锁定镜像摘要和凭据助手配置。 |
+| 8102 或 9102 被占用 | 在 WSL 用 `ss -ltn '( sport = :8102 or sport = :9102 )'` 查看监听，必要时在 Windows 用资源监视器查看监听进程。先确认归属，再停止自己确认可停的冲突程序。DEMO 使用固定端口。 |
+| 浏览器打不开登录页 | 确认 `status` 中 Web 在运行，检查 URL 的主机名和端口。在 Ubuntu 用 `curl --resolve haxpower-v1-demo.localhost:8102:127.0.0.1 -sS -o /dev/null -w '%{http_code}\n' http://haxpower-v1-demo.localhost:8102/login` 检查从 WSL 到 Web 的路径。若 WSL 能访问，再查 Windows 浏览器的本机代理和回环访问。 |
+| 登录后原生后台显示权限提示 | 在同一浏览器用上述三个只读接口确认会话、授权仓库和库存。保留原生后台提示及现有守卫。 |
+| 切换分支或更新源码后起不来 | 源码通过只读挂载共享，原 checkout 的变动可能影响正在运行的 DEMO。先核对原 checkout 和已验证的 0.23.0 源码指纹，把开发工作放到独立 checkout。 |
+
+请保留 Docker 卷及本地状态目录。全局清理、删除未知卷和关闭权限守卫都会影响排查或数据安全。 [V1-17D 技术文档](../../docs/V1-17D-PERSISTENT-DEMO.md)
