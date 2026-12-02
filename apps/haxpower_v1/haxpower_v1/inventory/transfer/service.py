@@ -9,6 +9,8 @@ from uuid import uuid4
 
 import frappe
 
+from ...access import demo
+from ...catalog.initial_configuration import FORMAL_UNIT_LIMITS
 from ...access import policy
 from ...adapters.erpnext import stock_entry as stock, transfer as native
 from .. import availability
@@ -52,6 +54,9 @@ def synthetic_candidate(company, *, limits, allow_same_warehouse=False):
 
 
 def _authorize(company):
+    if demo.active() and _candidate.get() is None:
+        actor = demo.authorize_stock(company, demo.Capability.TRANSFER)
+        return Candidate(actor, company, FORMAL_UNIT_LIMITS, False)
     return require_fixture(_candidate.get(), company, "TRANSFER_NOT_ENABLED")
 
 
@@ -87,12 +92,16 @@ def create_draft(payload: TransferDraftInput) -> TransferDraft:
     lines = tuple(_line(line, number, uuid4().hex) for number, line in enumerate(payload.lines, 1))
     command = Command(payload.company, uuid4().hex, 1, uuid4().hex, lines, payload.reason)
     draft = _create_draft(command, _action(candidate), notes=payload.notes)
+    return _draft_view(draft, payload.notes)
+
+
+def _draft_view(draft, notes):
     public = tuple(
         TransferLine(line.sku_id, line.source, line.target, batch_input(line), line.quantity, line.uom,
                      line.reason, line.notes, line.line_id)
         for line in sorted(draft.lines, key=lambda line: line.line_no)
     )
-    return TransferDraft(draft.company, draft.document_id, draft.expected_revision, public, draft.reason, payload.notes)
+    return TransferDraft(draft.company, draft.document_id, draft.expected_revision, public, draft.reason, notes)
 
 
 def revise_draft(draft: TransferDraft) -> TransferDraft:

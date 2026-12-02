@@ -251,8 +251,23 @@ def _posting_principal(submission):
     if (not isinstance(actor, str) or not actor.endswith("@example.invalid")
             or getattr(frappe.local, "request", None) is not None):
         policy.deny()
+    from ..access import demo
+
+    def bind():
+        from contextlib import nullcontext
+
+        if not demo.active():
+            return nullcontext()
+        capabilities = {
+            rules.RECEIPT: demo.Capability.RECEIVE, rules.ISSUE: demo.Capability.ISSUE,
+            rules.COUNT: demo.Capability.COUNT, rules.TRANSFER: demo.Capability.TRANSFER,
+            rules.CORRECTION: demo.Capability.CORRECTION,
+        }
+        return demo.posting_principal(submission.company, actor, capabilities[submission.document_type])
+
     if frappe.session.user == actor:
-        yield
+        with bind():
+            yield
         return
     local = frappe.local
     attributes = ("session", "cache", "form_dict", "jenv_restricted", "jenv_unrestricted",
@@ -262,7 +277,8 @@ def _posting_principal(submission):
         local.session = frappe._dict(local.session)
         frappe.set_user(actor)
         local.request_cache = defaultdict(dict)
-        yield
+        with bind():
+            yield
     finally:
         for key in attributes:
             if key in saved:
@@ -365,6 +381,8 @@ class _RolledBackApproval(Exception):
 
 
 def _decision_stage(database, payload, verb, *, recovery, failed=None, specialist=False):
+    from ..access import demo
+
     lock_stock_writes(payload.company)
     actor = policy.active_actor(locked=True)
     if verb != "Withdraw":
@@ -379,6 +397,9 @@ def _decision_stage(database, payload, verb, *, recovery, failed=None, specialis
                               specialist=specialist)
     submission = store.submission(request.submission_id if request else payload.submission_id)
     _belongs(submission, document)
+    if demo.active():
+        demo.authorize(payload.company, demo.Capability.CORRECTION if specialist else demo.Capability.APPROVE,
+                       locked=True)
     if specialist:
         from ..inventory.corrections import service as corrections
 

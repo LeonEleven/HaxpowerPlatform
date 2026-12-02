@@ -304,3 +304,7 @@ PR #33 审查补充仍为 0.19.0。盘点第 2 版由当前任务导出并核对
 两项完整作业迁入 [可复用工作流](../../.github/workflows/v1-full-suite.yml)，仍执行 `integration-regression` 与 `opening-scale`，本地组合入口 `integration` 保持原义。保留原固定 Action SHA、一次性 Runner、90 分钟超时、独立项目/回环端口、归属清理及脱敏。Shell 日志包装和实际被调用脚本均启用 `set -euo pipefail`，任何中间失败立即传播。完成凭据仅在测试、清理及上传全部成功后产生。
 
 治理测试命令为 `python3 -m unittest discover -s .github/ci/tests -v`，文档检查为 `python3 .github/ci/check_docs.py`，从仓库根运行；既有正式业务测试未减少。ENG-01 当前处于实施及 Draft PR 审查准备阶段，分支保护待合并后由负责人手动启用。
+
+## 本地持久化 DEMO
+
+DEMO 使用固定项目 `haxpower-v1-demo`、数据库 `hpv1_demo`、站点 `haxpower-v1-demo.localhost` 和回环端口 8102/9102。初次执行 `python3 dev/v1/v1.py demo preflight`，确认空环境后执行 `demo init`，再执行 `demo start`。运行、账号、查询、备份和明确授权的恢复命令见 [V1-17D 操作指南](../../docs/V1-17D-PERSISTENT-DEMO.md)。

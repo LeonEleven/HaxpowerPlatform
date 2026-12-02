@@ -164,3 +164,7 @@ Opening Execute、当前有效账号和明确 Company ALL 是专项执行资格�
 ## V1-17C 独立公司对账
 
 新增独立能力 Opening Reconcile。对账及报告读取须当前启用账户及明确 Company ALL，安装默认无人员分配。原工作簿、产品技术字段及数量业务分别按既有能力授权。 [对账契约](V1-17C-OPENING-RECONCILIATION.md)
+
+## V1-17D DEMO 后端权限
+
+本机可信入口核查精确项目、站点、实际连接数据库、合成身份、公司、能力、事务及仓库范围。真实角色、位置映射和事务校验继续使用正式权限模型。用户和职责见 [DEMO 角色矩阵](V1-17D-PERSISTENT-DEMO.md#环境和操作)。

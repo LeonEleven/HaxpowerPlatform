@@ -7,7 +7,7 @@ import sys
 import frappe
 import haxpower_v1
 
-from bench import LOCK, PROJECT, TARGETS, check_targets, require
+from bench import IS_DEMO, LOCK, PROJECT, TARGETS, check_targets, require
 
 
 DOCTYPE = "HP V1 Migration Sample"
@@ -131,6 +131,7 @@ def snapshot():
 
 
 def main(action, site):
+    require(not IS_DEMO or action == "identity", "engineering probes cannot target the persistent DEMO")
     require(check_targets(site), "unexpected or missing probe site")
     frappe.init(site=site, sites_path=str(Path.cwd()))
     frappe.connect()

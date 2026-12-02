@@ -8,8 +8,10 @@ from uuid import uuid4
 
 import frappe
 
-from ..batch.authorization import is_synthetic_sku
+from ..batch.authorization import is_operational_sku
 
+from ...access import demo
+from ...catalog.initial_configuration import FORMAL_UNIT_LIMITS
 from ...access import policy
 from ...adapters.erpnext import receipt as native
 from ..batch import service as batches
@@ -47,6 +49,9 @@ def synthetic_candidate(company, *, limits, rate=Decimal(0), allow_gl=False):
 
 
 def _authorize(company):
+    if demo.active() and _candidate.get() is None:
+        actor = demo.authorize_stock(company, demo.Capability.RECEIVE)
+        return Candidate(actor, company, FORMAL_UNIT_LIMITS, Decimal(0), False)
     return require_fixture(_candidate.get(), company, "RECEIPT_NOT_ENABLED")
 
 
@@ -68,7 +73,7 @@ def _resolve_batches(command, skus):
 
     def authorize(sku):
         _authorize(command.company)
-        if not is_synthetic_sku(sku):
+        if not is_operational_sku(sku):
             policy.deny()
 
     resolved = {}

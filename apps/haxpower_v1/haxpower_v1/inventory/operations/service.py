@@ -9,7 +9,7 @@ from uuid import uuid4
 import frappe
 from frappe.utils import now_datetime
 
-from ...access import policy
+from ...access import demo, demo_requests, policy
 from ...approval import policy as approval_policy
 from ...catalog.validation import IDENTIFIER, KEY
 from ..batch.dto import BatchError, BatchKind
@@ -174,6 +174,8 @@ def _authorize(company, lines, action):
 def _resources(command, action):
     try:
         skus = {sku_id: _load_sku(sku_id, locked=True) for sku_id in sorted({line.sku_id for line in command.lines})}
+        if demo.active() and any(not demo.allows_sku(sku) for sku in skus.values()):
+            policy.deny()
         if not action.resolve_batches:
             for sku_id, kind, batch_id in sorted({
                 (line.sku_id, line.batch_kind, line.batch_id or "") for line in command.lines
@@ -303,6 +305,11 @@ def _apply(database, command, document, stored_lines, locations, action, *, veri
 
     from .. import versions
     before_versions = versions.verify() if verified_versions is None else verified_versions
+    if demo.active():
+        from ...opening_inventory.execution import _financial
+
+        demo.validate_stock_configuration(command.company)
+        before_financial = _financial()
     with adapter_transaction(database, native_orm=action.native_orm):
         resolved = action.resolve_batches(command, skus) if action.resolve_batches else command
         if action.bind_batches_on_draft and any(
@@ -315,6 +322,8 @@ def _apply(database, command, document, stored_lines, locations, action, *, veri
                     continuation.context if continuation else preparation)
         links = action.apply(plan)
         _check_links(plan, action, links)
+        if demo.active() and _financial() != before_financial:
+            raise StockError("DEMO_FINANCIAL_SIDE_EFFECT")
 
     return plan, links, before_versions, continuation
 
@@ -469,6 +478,7 @@ def _create_draft(command, action, *, notes=""):
                      reason=command.reason if action.final_status == "In Transit" else None)
         for line in draft.lines:
             _insert_line(command.document_id, line, action)
+        demo_requests.capture(command.company, "draft", command)
         _commit(database)
     return command
 

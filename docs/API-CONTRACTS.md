@@ -289,3 +289,7 @@ V1-17B 第一轮审查后，`execute_group` 的成功组回执格式保持兼容
 ## V1-17C 独立公司对账
 
 新增 V1-17C 可信 Python 对账和证据分页入口。两者都须当前 Opening Reconcile 和 Company ALL，未注册公共 RPC。 [对账契约](V1-17C-OPENING-RECONCILIATION.md)
+
+## V1-17D DEMO 本机调用
+
+DEMO 本机 CLI 调用内部标准库存服务并使用原生库存事实。员工 HTTP 白名单沿用现有读和导出契约，正式库存数量操作维持关闭。 [DEMO 操作](V1-17D-PERSISTENT-DEMO.md#环境和操作)

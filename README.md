@@ -1,6 +1,6 @@
 # HaxpowerPlatform
 
-HaxpowerPlatform 是面向船舶配件企业的库存管理平台。正式 V1 使用 ERPNext v16 和独立的 `haxpower_v1` Frappe App。V1-16A/B/C 已完成从主数据迁移到实盘冻结的合成演练。V1-17A/B/C 已完成工程交付并合入 main，App 基线为 0.22.0。V1-17C 交付独立公司逐桶对账和合成恢复演练。当前优先实施 ENG-01 CI 治理（[Draft PR #41](https://github.com/LeonEleven/HaxpowerPlatform/pull/41) 等待架构审查），随后为 V1-17D 独立本地持久化演示站，规划已批准，实施须独立授权。正式生产放行尚未授权。正式员工库存数量 HTTP 写入保持关闭。 [当前交接](docs/PROJECT-HANDOFF.md) · [V1-17 需求与规划](docs/V1-17-REQUIREMENTS.md) · [V1-17A 专项签核](docs/V1-17A-OPENING-SIGNOFF.md)
+HaxpowerPlatform 是面向船舶配件企业的库存管理平台。正式 V1 使用 ERPNext v16 和独立的 `haxpower_v1` Frappe App。V1-16A/B/C 已完成从主数据迁移到实盘冻结的合成演练。V1-17A/B/C 已完成工程交付并合入 main，App 基线为 0.22.0。V1-17C 交付独立公司逐桶对账和合成恢复演练。ENG-01 CI 治理已合入 main。V1-17D 独立本地持久化 DEMO 已获实施授权，候选 App 为 0.23.0。演示站命令及验收状态见 [DEMO 指南](docs/V1-17D-PERSISTENT-DEMO.md)。正式生产放行尚未授权。正式员工库存数量 HTTP 写入保持关闭。 [当前交接](docs/PROJECT-HANDOFF.md) · [V1-17 需求与规划](docs/V1-17-REQUIREMENTS.md) · [V1-17A 专项签核](docs/V1-17A-OPENING-SIGNOFF.md)
 
 ## 项目目标
 

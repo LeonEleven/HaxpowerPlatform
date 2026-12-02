@@ -11,9 +11,11 @@ from uuid import uuid4
 
 import frappe
 
-from ..batch.authorization import is_synthetic_sku
+from ..batch.authorization import is_operational_sku
 from frappe.utils import now_datetime
 
+from ...access import demo, demo_requests
+from ...catalog.initial_configuration import FORMAL_UNIT_LIMITS
 from ...access import policy
 from ...adapters.erpnext import stock_count as native
 from .. import availability, versions
@@ -55,6 +57,9 @@ def synthetic_candidate(company, *, limits, rate=Decimal(0), allow_gl=False):
 
 
 def _authorize(company):
+    if demo.active() and _candidate.get() is None:
+        actor = demo.authorize_stock(company, demo.Capability.COUNT)
+        return Candidate(actor, company, FORMAL_UNIT_LIMITS, Decimal(0), False)
     return require_fixture(_candidate.get(),company,'COUNT_NOT_ENABLED')
 
 
@@ -65,21 +70,21 @@ def _location(company, location_id):
     return policy.lock_execution_locations(company,(location_id,))[location_id]
 
 
-def _selection(sku_id, payload):
+def _selection(company, sku_id, payload):
     try:
-        return _select_locked(sku_id, payload)
+        return _select_locked(company, sku_id, payload)
     except BatchError as error:
         raise StockError(error.code) from None
 
 
-def _select_locked(sku_id, payload):
+def _select_locked(company, sku_id, payload):
     sku = batches._load_sku(sku_id,locked=True)
-    if not is_synthetic_sku(sku):
+    if not is_operational_sku(sku):
         policy.deny()
     def authorize(current):
         policy.require_operation(policy.Operation.COUNT,locked=True)
-        _authorize(_candidate.get().company)
-        if not is_synthetic_sku(current):
+        _authorize(company)
+        if not is_operational_sku(current):
             policy.deny()
     # V1-06 controlled provisioning, in this same transaction; no SKU creation.
     parsed = selection(payload)
@@ -170,7 +175,7 @@ def _create(payload, original=None):
     current = versions.verify()
     explicit = None
     if payload.scope == Scope.BUCKET:
-        sku,mapping = _selection(payload.sku_id,payload.batch)
+        sku,mapping = _selection(payload.company,payload.sku_id,payload.batch)
         explicit = Bucket(payload.company,sku.name,location.name,mapping.kind,
                           mapping.name if mapping.kind=='BATCH' else None)
     elif payload.scope == Scope.SKU:
@@ -210,6 +215,7 @@ def create(payload):
         with connection(read_committed=True) as db:
             lock_stock_writes(payload.company)
             result = _create(payload)
+            demo_requests.capture(payload.company, 'draft', result)
             _commit(db)
             return result
     except BatchError as error:
@@ -268,6 +274,7 @@ def record(company, task_id, revision, actuals):
                       (frappe.session.user,now,task_id))
         _revision(document)
         result = _view(*_head(company,task_id),_rows(task_id))
+        demo_requests.capture(company, 'recorded', result)
         _commit(db)
         return result
 
@@ -279,7 +286,7 @@ def discover(company, task_id, revision, sku_id, batch):
         document,task,rows = _editable(company,task_id,revision)
         if task.scope == Scope.BUCKET or (task.scope==Scope.SKU and task.sku_id != sku_id):
             raise StockError('COUNT_DISCOVERY_OUT_OF_SCOPE')
-        sku,mapping = _selection(sku_id,batch)
+        sku,mapping = _selection(company,sku_id,batch)
         bucket = Bucket(company,sku_id,task.location_id,mapping.kind,mapping.name if mapping.kind=='BATCH' else None)
         if any((r.sku_id,r.batch_kind,r.batch_id or None)==(sku_id,bucket.batch_kind,bucket.batch_id) for r in rows):
             raise StockError('COUNT_BUCKET_ALREADY_INCLUDED')

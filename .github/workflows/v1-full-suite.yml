@@ -11,6 +11,10 @@ on:
         value: ${{ jobs.opening-scale-and-restore.outputs.candidate }}
       scale_binding:
         value: ${{ jobs.opening-scale-and-restore.outputs.binding }}
+      demo_candidate:
+        value: ${{ jobs.persistent-demo-lifecycle.outputs.candidate }}
+      demo_binding:
+        value: ${{ jobs.persistent-demo-lifecycle.outputs.binding }}
 
 permissions:
   contents: read
@@ -72,6 +76,40 @@ jobs:
           retention-days: 14
 
       - name: Issue receipt only after suite, cleanup and upload succeed
+        id: receipt
+        run: python3 .github/ci/classify_changes.py
+
+  persistent-demo-lifecycle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    outputs:
+      candidate: ${{ steps.receipt.outputs.candidate }}
+      binding: ${{ steps.receipt.outputs.binding }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Verify candidate and establish a dedicated empty runner project
+        run: |
+          mkdir -p "$RUNNER_TEMP/hp-v1-demo-evidence"
+          python3 .github/ci/classify_changes.py --evidence "$RUNNER_TEMP/hp-v1-demo-evidence/classification.json"
+          python3 .github/ci/demo_suite.py preflight
+      - name: Exercise DEMO initialization, CLI retries, backup, restore and rebuild recovery
+        run: exec python3 .github/ci/demo_suite.py test
+      - name: Remove only acceptance resources created on this hosted runner
+        if: always()
+        run: exec python3 .github/ci/demo_suite.py cleanup
+      - name: Upload credential-free DEMO evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: v1-demo-${{ github.run_id }}-${{ github.run_attempt }}
+          path: "${{ runner.temp }}/hp-v1-demo-evidence/*.json"
+          if-no-files-found: error
+          retention-days: 14
+      - name: Issue DEMO receipt after validation and verified cleanup
         id: receipt
         run: python3 .github/ci/classify_changes.py
 

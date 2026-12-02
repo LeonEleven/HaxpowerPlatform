@@ -10,10 +10,11 @@ from uuid import uuid4
 
 import frappe
 
-from ..batch.authorization import is_synthetic_sku
+from ..batch.authorization import is_operational_sku
 
-from ...access import policy
+from ...access import demo, demo_requests, policy
 from ...adapters.erpnext import issue, receipt
+from ...catalog.initial_configuration import FORMAL_UNIT_LIMITS
 from ...approval import SUBMISSION
 from ...approval import policy as rules, service as approval
 from ...approval import persistence as approvals
@@ -211,8 +212,10 @@ def save_draft(company, original_operation, adjustments, reason, *, correction_i
                           (approvals.encode(mapping), replacement_required, correction_id))
         for line in lines:
             kernel._insert_line(correction_id, line, _DRAFT_ACTION)
+        result = Result(correction_id, None, revision, "Draft" if not previous else document.status)
+        demo_requests.capture(company, "draft", result)
         kernel._commit(database)
-        return Result(correction_id, None, revision, "Draft" if not previous else document.status)
+        return result
 
 
 @dataclass(frozen=True)
@@ -321,7 +324,7 @@ def _post(plan):
     if execution != (domain_command, frappe.session.user):
         raise StockError("CORRECTION_SPECIALIST_APPROVAL_REQUIRED")
     require_native_precision(plan.skus.values(), "CORRECTION_NATIVE_PRECISION_UNCONFIGURED")
-    if any(not is_synthetic_sku(sku) for sku in plan.skus.values()):
+    if any(not is_operational_sku(sku) for sku in plan.skus.values()):
         policy.deny()
     links = []
     for direction in ("source", "target"):
@@ -358,7 +361,11 @@ def _approved_effect(database, submission, document, actor, identity, *, failed=
     data = approval._data(submission)
     candidate = _candidate.get()
     if failed is None:
-        require_fixture(candidate, document.company, "CORRECTION_NOT_ENABLED")
+        if demo.active() and candidate is None:
+            demo.authorize(document.company, demo.Capability.CORRECTION, locked=True)
+            candidate = Candidate(actor, document.company, FORMAL_UNIT_LIMITS)
+        else:
+            require_fixture(candidate, document.company, "CORRECTION_NOT_ENABLED")
     with approval._posting_principal(submission):
         loaded, lines, case, mapping = _load_case(document.company, document.name)
         operation, original, scope, originals = _origin(document.company, case.original_operation)
