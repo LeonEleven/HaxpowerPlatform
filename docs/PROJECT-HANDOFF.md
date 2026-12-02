@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-**2026-12-03（Asia/Shanghai）ENG-02A 实施。** 开发基线为 PR #44 合并提交 `5142985467588afc344285643690e938c50c4659`。原长期 Local UAT 在同一实际部署 SHA `c0e9fe5d67542d2d00d16fc99001f0418e800b1e` 固定，取得前后本机对照。独立任务 worktree 已登记。交付节点为 L3 Draft PR 架构审查。后续 ENG-02B 和 V1-18 各自设计及授权。 [ENG-02A 验收和操作](ENG-02-WORKSPACE-ISOLATION.md) · [工程归档](PROJECT-HANDOFF-HISTORY.md#eng-02a-工作区与长期-local-uat-隔离)
+**2026-12-03（Asia/Shanghai）ENG-02A 实施。** 开发基线为 PR #44 合并提交 `5142985467588afc344285643690e938c50c4659`。原长期 Local UAT 在同一实际部署 SHA `c0e9fe5d67542d2d00d16fc99001f0418e800b1e` 固定，取得前后本机对照。独立任务 worktree 已登记。交付节点为 L3 Draft PR 架构审查。后续 ENG-02B 和 V1-18 各自设计及授权。 [Draft PR #45](https://github.com/LeonEleven/HaxpowerPlatform/pull/45) · [ENG-02A 验收和操作](ENG-02-WORKSPACE-ISOLATION.md) · [工程归档](PROJECT-HANDOFF-HISTORY.md#eng-02a-工作区与长期-local-uat-隔离)
 
 **2026-12-02（Asia/Shanghai）第五个架构会话最终交接。** V1-17D R01–R03 全部通过最终架构复审。D01–D19 的验收结果按实际执行环境和对应证据记录。D20 为文档及实际运行证据归档。项目负责人于 15:57:08（UTC+8）手动合并 PR #43。main 为 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`，App 为 0.23.0。最终 Head `25e921b861559f6ec6bcc5b572ce87083a50fa14`，实际候选 `5ad141a0d82f6743f478e96601a9dc4dabd21e26`。最终 PR CI `46824305619` attempt 1 整体成功，main 后置 CI `46836932011` attempt 1 的三个完整作业及 `v1-baseline-result` 全部成功。 [PR #43](https://github.com/LeonEleven/HaxpowerPlatform/pull/43) · [PR CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46824305619) · [main 后置 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46836932011) · [逐项验收证据](V1-17D-PERSISTENT-DEMO.md#工程验收)
 

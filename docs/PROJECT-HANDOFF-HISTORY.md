@@ -503,4 +503,4 @@ D01–D19 按验收表逐项记录，以一次性本机环境、云端运行和�
 
 2026-12-03（Asia/Shanghai），负责人批准 E02-01 至 E02-10 和 ENG-02A 实施。开发基线为合并 PR #44 的 `5142985467588afc344285643690e938c50c4659`。原 checkout 在既有 PR #43 合并提交 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e` 固定为 detached HEAD。已取得真实宿主及站点兼容性、服务、资源归属、备份及 facts 对照。工作区管理器登记原部署和 ENG-02A worktree，普通任务通过独立 worktree 开展，临时 Docker 环境按需创建。 [批准决定](ARCHITECTURE-DECISION-RECORD.md#eng-02-本地-uat-与任务工作区) · [验收与日常操作](ENG-02-WORKSPACE-ISOLATION.md)
 
-下一步为 ENG-02A L3 Draft PR 架构审查及负责人的手动合并。ENG-02B 需独立设计和授权，长期 Local UAT 继续运行其已核实部署。V1-18 仍待独立授权。
+下一步为 ENG-02A L3 Draft PR 架构审查及负责人的手动合并。ENG-02B 需独立设计和授权，长期 Local UAT 继续运行其已核实部署。V1-18 仍待独立授权。 [Draft PR #45](https://github.com/LeonEleven/HaxpowerPlatform/pull/45)

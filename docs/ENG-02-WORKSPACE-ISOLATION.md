@@ -1,6 +1,6 @@
 # ENG-02 工作区隔离和本地试用环境
 
-2026-12-03（Asia/Shanghai）。项目负责人在 ENG-02A 任务书批准 [E02-01 至 E02-10](ARCHITECTURE-DECISION-RECORD.md#eng-02-本地-uat-与任务工作区)。本次交付为 ENG-02A 工程实现及 Draft PR 架构审查。App 为 0.23.0。
+2026-12-03（Asia/Shanghai）。项目负责人在 ENG-02A 任务书批准 [E02-01 至 E02-10](ARCHITECTURE-DECISION-RECORD.md#eng-02-本地-uat-与任务工作区)。本次交付为 ENG-02A 工程实现及 Draft PR 架构审查。App 为 0.23.0。 [Draft PR #45](https://github.com/LeonEleven/HaxpowerPlatform/pull/45)
 
 ## 两类工作区
 
@@ -13,7 +13,7 @@ Git worktree 共享对象库及部分 Git 元数据，属于版本和工作区�
 
 ## 稳定入口安装及更新
 
-管理器是标准库脚本，源码位于 [dev/v1/workspace.py](../dev/v1/workspace.py)。领取已核验的管理脚本 Commit SHA 后，从本机共享对象库提取精确文件。正常长期使用选用已合并并验证的管理脚本版本。架构审查期间可按负责人授权安装已审阅的任务提交以验收管理器。安装脚本不部署 Local UAT，也不运行任何远端新源码。
+管理器是标准库脚本，源码位于 [dev/v1/workspace.py](../dev/v1/workspace.py)。领取已核验的管理脚本 Commit SHA 后，从本机共享对象库提取精确文件。正常长期使用选用已合并并验证的管理脚本版本。架构审查期间可按负责人授权安装已审阅的任务提交以验收管理器。安装只写当前用户管理目录。当前本机已安装并验证版本 1，文件为 `~/.local/state/haxpower-platform/workspace-1bc296a0eec5b53a959f99769a3f5af5bdc991c6.py`。
 
 先核验授权 Commit 的全长 SHA 和文件差异。下面命令独立于任务 worktree，在 Bash 中执行。每个版本用提交 SHA 命名，安装在当前用户私有目录。更新时再次执行并选择新文件，保留需要的旧版本。已有同名文件会拒绝覆盖，可用 `git hash-object "$workspace_manager"` 与 Git blob 对照。
 
@@ -147,7 +147,7 @@ HP_V1_PROJECT=haxpower-v1-ci-202612030201-1 HP_V1_WEB_PORT=8187 HP_V1_SOCKET_POR
 | W02 | PASS | 同 SHA detached HEAD，宿主和站点兼容核验通过。 |
 | W03 | PASS | 真实 Docker 容器、网络、卷、标签和挂载对照一致。 |
 | W04 | PASS | 凭据私有对照一致，generation、BASELINE manifest 和归档一致。 |
-| W05 | PENDING-CI | 独立任务 worktree 和分支已存在。PR 号和 Actions 状态由本任务 Draft PR 及报告记录。 |
+| W05 | PASS | ENG-02A 独立 worktree 和分支已登记，已推送并创建 [Draft PR #45](https://github.com/LeonEleven/HaxpowerPlatform/pull/45)。 |
 | W06 | PASS | 已在临时真实 Git 仓库实测任务修改不影响原源码指纹。本机修改后再次核对原指纹。 |
 | W07 | PASS | 普通及优化模式拒绝空环境的任务 worktree DEMO 调用；原脚本真实 READY 核验通过。 |
 | W08 | PASS | 在真实一次性 Docker 项目上以另一临时 Git 检出核对资源，同名项目被既有归属守卫拒绝。任务清理反向测试覆盖所有者标签和跨路径挂载。 |
