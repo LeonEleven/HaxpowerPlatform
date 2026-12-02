@@ -2,14 +2,17 @@
 
 from copy import deepcopy
 import importlib
+from io import BytesIO
 import json
 from pathlib import Path
+import tarfile
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 import v1
 from container import identity
+from demo import Lifecycle, archive_members, checksum, write
 
 
 SETTINGS = {"HP_V1_PROJECT": "haxpower-v1-dev", "HP_V1_WEB_PORT": "8100", "HP_V1_SOCKET_PORT": "9100"}
@@ -90,6 +93,36 @@ class ConfigTests(unittest.TestCase):
             with self.subTest(action=action), self.assertRaisesRegex(ValueError, "dedicated DEMO lifecycle"):
                 project.operate(action)
 
+    def test_demo_backup_requires_matching_bytes_and_source_version(self):
+        settings = dict(SETTINGS, HP_V1_PROJECT=identity.DEMO_PROJECT, HP_V1_WEB_PORT="8102", HP_V1_SOCKET_PORT="9102")
+        project = v1.Project(settings, demo=True)
+        with TemporaryDirectory() as temp:
+            project.state = Path(temp)
+            lifecycle = Lifecycle(project)
+            lifecycle.backups.mkdir(mode=0o700)
+            backup_id = "a" * 32
+            folder = lifecycle.backups / backup_id
+            folder.mkdir(mode=0o700)
+            payload = folder / "site.tar"
+            with tarfile.open(payload, "w") as archive:
+                entry = tarfile.TarInfo("facts.json")
+                entry.size = 2
+                archive.addfile(entry, BytesIO(b"{}"))
+            payload.chmod(0o600)
+            state = {"source": "c" * 64, "generation": "b" * 32, "baseline": backup_id}
+            write(folder / "manifest.json", dict(
+                state, id=backup_id, kind="BASELINE", owner=lifecycle.owner(),
+                files={"site.tar": {"sha256": checksum(payload), "bytes": payload.stat().st_size}},
+                members=archive_members(payload),
+            ))
+            self.assertEqual(lifecycle.check_backup(state, backup_id, kind="BASELINE"), payload)
+            with self.assertRaisesRegex(ValueError, "source or version differs"):
+                lifecycle.check_backup(dict(state, source="d" * 64), backup_id, kind="BASELINE")
+            with payload.open("ab") as stream:
+                stream.write(b"altered")
+            with self.assertRaisesRegex(ValueError, "integrity check failed"):
+                lifecycle.check_backup(state, backup_id, kind="BASELINE")
+
 
 class SiteTests(unittest.TestCase):
     @classmethod
@@ -98,6 +131,8 @@ class SiteTests(unittest.TestCase):
         with (patch.dict("os.environ", dict(SETTINGS, HP_V1_SITE=site, HP_V1_DB=database)),
               patch.dict("sys.modules", {"identity": identity})):
             cls.bench = importlib.import_module("container.bench")
+        with patch.dict("sys.modules", {"bench": cls.bench, "identity": identity}):
+            cls.demo_site = importlib.import_module("container.demo_site")
 
     def setUp(self):
         directory = self.enterContext(TemporaryDirectory())
@@ -133,6 +168,17 @@ class SiteTests(unittest.TestCase):
             self.config.write_text(json.dumps(dict(self.safe_config, **values)))
             with self.subTest(values=values), self.assertRaisesRegex(ValueError, message):
                 self.bench.check_targets()
+
+    def test_demo_empty_restore_allows_absent_evidence_but_rejects_symlinks(self):
+        site = self.sites / self.bench.SITE
+        (site / "public/files").mkdir(parents=True)
+        (site / "private/files").mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "missing or unsafe"):
+            list(self.demo_site.tree_entries(site))
+        self.assertEqual(len(list(self.demo_site.tree_entries(site, allow_missing=True))), 2)
+        (site / "private/haxpower_v1").symlink_to(site / "missing")
+        with self.assertRaisesRegex(ValueError, "missing or unsafe"):
+            list(self.demo_site.tree_entries(site, allow_missing=True))
 
 
 if __name__ == "__main__":

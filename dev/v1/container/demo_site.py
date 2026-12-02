@@ -258,9 +258,12 @@ def facts(frappe, generation):
     return result
 
 
-def tree_entries(root):
+def tree_entries(root, *, allow_missing=False):
     for name in TREE:
         base = root / name
+        if allow_missing and not base.exists() and not base.is_symlink():
+            require(base.resolve() == base and base.parent.is_dir(), "unsafe new DEMO evidence directory")
+            continue
         require(base.resolve() == base and base.is_dir(), "missing or unsafe DEMO evidence directory")
         for path in (base, *sorted(base.rglob("*"))):
             info = path.lstat()
@@ -334,10 +337,13 @@ def restore(*, baseline):
         require(bench.check_targets(), "unsafe DEMO restore database")
         bench.site_command("restore", str(directory / "site.sql.gz"), "--db-root-password", "@db-root@", capture=True)
         # Only validated directories in this isolated site are replaced. Never follow an existing symlink.
-        list(tree_entries(ROOT))
+        list(tree_entries(ROOT, allow_missing=current.get("previous") in {
+            "INITIALIZING", "BLOCKED", "RESTORING", "BACKING_UP",
+        }))
         for name in TREE:
             old = ROOT / name
-            shutil.rmtree(old)
+            if old.exists():
+                shutil.rmtree(old)
             shutil.copytree(directory / name, old)
         with session() as frappe:
             result = facts(frappe, current["generation"])

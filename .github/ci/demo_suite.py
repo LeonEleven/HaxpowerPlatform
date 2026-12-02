@@ -201,15 +201,16 @@ class Suite:
         self.invalid_restore(state, snap)
         self.cli("reset", "--confirm", self.project.site)
         require(self.facts() == a, "confirmed recovery from blocked state did not restore state A")
+        evidence = dict(
+            binding=self.evidence["binding"], context=self.evidence["context"], baseline_sha256=baseline_sha256,
+            snapshot_sha256=snapshot_sha256, before=a, after=b, baseline_restore="verified",
+            failed_restore_runtime_fence="verified", reads_and_http_write_refusal="verified",
+        )
+        write(self.out / "lifecycle.json", dict(evidence, independent_snapshot_restore="pending"))
         require(self.independent_restore(state, snap) == b, "independent restore did not recover state B")
         self.cli("start")
         self.http_checks(state)
-        write(self.out / "lifecycle.json", dict(
-            binding=self.evidence["binding"], context=self.evidence["context"], baseline_sha256=baseline_sha256,
-            snapshot_sha256=snapshot_sha256, before=a, after=b, baseline_restore="verified",
-            independent_snapshot_restore="verified", failed_restore_runtime_fence="verified",
-            reads_and_http_write_refusal="verified",
-        ))
+        write(self.out / "lifecycle.json", dict(evidence, independent_snapshot_restore="verified"))
 
 
 if __name__ == "__main__":
