@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+**2026-12-03（Asia/Shanghai）ENG-02A 实施。** 开发基线为 PR #44 合并提交 `5142985467588afc344285643690e938c50c4659`。原长期 Local UAT 在同一实际部署 SHA `c0e9fe5d67542d2d00d16fc99001f0418e800b1e` 固定，取得前后本机对照。独立任务 worktree 已登记。交付节点为 L3 Draft PR 架构审查。后续 ENG-02B 和 V1-18 各自设计及授权。 [Draft PR #45](https://github.com/LeonEleven/HaxpowerPlatform/pull/45) · [ENG-02A 验收和操作](ENG-02-WORKSPACE-ISOLATION.md) · [工程归档](PROJECT-HANDOFF-HISTORY.md#eng-02a-工作区与长期-local-uat-隔离)
+
 **2026-12-02（Asia/Shanghai）第五个架构会话最终交接。** V1-17D R01–R03 全部通过最终架构复审。D01–D19 的验收结果按实际执行环境和对应证据记录。D20 为文档及实际运行证据归档。项目负责人于 15:57:08（UTC+8）手动合并 PR #43。main 为 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`，App 为 0.23.0。最终 Head `25e921b861559f6ec6bcc5b572ce87083a50fa14`，实际候选 `5ad141a0d82f6743f478e96601a9dc4dabd21e26`。最终 PR CI `46824305619` attempt 1 整体成功，main 后置 CI `46836932011` attempt 1 的三个完整作业及 `v1-baseline-result` 全部成功。 [PR #43](https://github.com/LeonEleven/HaxpowerPlatform/pull/43) · [PR CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46824305619) · [main 后置 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46836932011) · [逐项验收证据](V1-17D-PERSISTENT-DEMO.md#工程验收)
 
 **长期 DEMO 本机验收。** 负责人已亲自在浏览器登录并确认登录会话、授权仓库和库存查询三个只读接口符合预期。原生后台的权限提示仍待定位。运行记录显示 8 个服务、17 个合成账号，Frappe 和 ERPNext 均为 16.55.0。DEMO 获批 T0 为 2026-12-02 16:25:22（UTC+8），期初 `RECONCILED`，独立报告 `VERIFIED`，DEMO `READY`。正常停启前后的 facts JSON 逐字节一致。Excel 实际文件下载、长期 DEMO 新建 SNAPSHOT 及破坏性恢复未执行，恢复能力已通过一次性隔离环境验收。正式生产 `RELEASED` 尚未授权。 [数据与验收归档](PROJECT-HANDOFF-HISTORY.md#v1-17d-最终交付归档) · [本地 DEMO 日常使用手册](../dev/v1/README.md#本地-demo-日常使用手册)
@@ -72,13 +74,9 @@ PR #34 于 17:13:22（UTC+8）合入 main，交接基线为 `1e88c24b75474facaa9
 
 ## 第六个架构会话待办
 
-### 优先设计长期 DEMO 与开发工作区隔离
+### ENG-02 架构审查与后续受控更新
 
-长期 DEMO 绑定已合并 App 0.23.0 和实际源码指纹。现有源码通过只读挂载共享，原 checkout 切换分支或修改源码可能改变正在运行的 DEMO 读到的文件。在授权 V1-18 开发前，先确定以下方案。本次仅登记待设计事项。
-
-- 固定长期 DEMO 的源码版本，评估采用独立 Git worktree 或独立 checkout 隔离开发分支，并明确开发、测试及预览环境。
-- 确定正式合并版本如何受控更新到长期 DEMO，包括更新前一致备份、迁移验证、失败阻断与数据保留。
-- 明确现有检出归属标签、固定资源身份和源码版本指纹的兼容要求，保护已有数据、凭据及备份。 [V1-17D 技术契约](V1-17D-PERSISTENT-DEMO.md)
+ENG-02A 已获独立实施授权。架构审查以 Draft PR、W01–W14 和本 PR 的 L3 工程验证为依据。Local UAT 已核实的部署固定在原检出。E02-05 和 E02-06 确定现有 DEMO 是唯一长期本地试用环境，未来仅部署已合并、工程证据匹配且取得明确本机部署授权的版本。ENG-02B 需设计版本转换前备份与锁定、失败阻断、受控恢复、兼容检查点及原始证据保存。 [批准决策](ARCHITECTURE-DECISION-RECORD.md#eng-02-本地-uat-与任务工作区) · [ENG-02B 规划交接](ENG-02-WORKSPACE-ISOLATION.md#eng-02b-规划交接)
 
 ### V1-18 浏览器登录及查询
 
