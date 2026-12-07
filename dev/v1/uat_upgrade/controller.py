@@ -217,7 +217,7 @@ class Controller:
                 projection = backed_up["facts"]["columns"]
                 migrated = runtime.guest("inspect", record, target, projection=projection)
                 self.store.step(record, "VALIDATING", intent="compare-business-facts", observed=migrated["facts"])
-                self.compare(backed_up, migrated)
+                self.compare(backed_up, migrated, migration=True)
                 target_state = dict(state, schema=1, source=target["host"],
                                     baseline_source=state.get("baseline_source", state["source"]),
                                     checkpoint=uuid4().hex, phase="BACKING_UP")
@@ -242,7 +242,7 @@ class Controller:
             return self.summary(record)
 
     @staticmethod
-    def compare(before, after, *, backup=False):
+    def compare(before, after, *, backup=False, migration=False, restored=False):
         left, right = before["facts"], after["facts"]
         if left != right:
             tables = {}
@@ -269,6 +269,13 @@ class Controller:
             ))
         old, new = before["metadata"], after["metadata"]
         key = "config_without_backup_key" if backup else "config"
+        old_setup, new_setup = old["setup"], new["setup"]
+        expected = {"frappe": 1, "erpnext": 1} if migration else old_setup["apps"]
+        ws.require(new_setup["apps"] == expected, "Frappe setup completion did not match the expected transition")
+        old_modified = datetime.fromisoformat(old_setup["modified"])
+        new_modified = datetime.fromisoformat(new_setup["modified"])
+        ws.require(new_modified >= old_modified if migration or restored else new_modified == old_modified,
+                   "unexpected framework settings write timestamp")
         ws.require(old[key] == new[key] and old["assets"] == new["assets"],
                    "UAT site configuration or deployed assets differ")
 
@@ -371,6 +378,9 @@ class Controller:
                 archive = None
                 ws.require(current == source["sha"] and "SOURCE_SWITCHED" not in record["completed"]
                            and record["intent"] != "switch-source", "no verified old backup for switched source")
+            if record["displaced"] is not None:
+                displaced_host = dict(record["original"]["host"], source=target["host"])
+                runtime.verify_archive(displaced_host, record["displaced"], kind="SNAPSHOT")
             if proactive:
                 state, environment = self.inspect(runtime, registry)
                 ws.require(environment["generation"] == record["environment"]["generation"] and current == target["sha"],
@@ -395,6 +405,7 @@ class Controller:
                     saved = runtime.guest("inspect", record, target)
                     self.compare(before, saved, backup=True)
                     runtime.validate_snapshot_contents(displaced["id"], saved)
+                    displaced["facts"] = digest(saved["facts"])
                     self.store.step(record, "ROLLBACK_SAVING", displaced=displaced)
                 self.store.step(record, "ROLLING_BACK", intent="restore-source")
                 if current == target["sha"]:
@@ -411,7 +422,7 @@ class Controller:
                 restored = runtime.guest("inspect", record, source)
                 if record["original"]["facts"] is not None:
                     expected = {"facts": record["original"]["facts"], "metadata": record["original"]["metadata"]}
-                    self.compare(expected, restored, backup=True)
+                    self.compare(expected, restored, backup=True, restored=archive is not None)
                 original_site = record["original"]["site"] or dict(restored["journal"], phase="READY")
                 runtime.verify_empty_queue()
                 self.publish(runtime, registry, record, source, state, original_site, rolled_back=True, started=started)

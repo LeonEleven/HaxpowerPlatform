@@ -32,6 +32,8 @@ NATIVE = {
 }
 # Frappe records authentication activity independently of account authorization.
 ACTIVITY_COLUMNS = {"last_login", "last_active", "last_ip"}
+SETUP_FLAG = ("System Settings", "setup_complete")
+SETUP_WRITE = ("System Settings", "modified")
 MARKER = site.JOURNAL.with_name(".haxpower-uat.json")
 PERMIT = site.JOURNAL.with_name(".haxpower-uat-permit.json")
 
@@ -119,6 +121,44 @@ def write_state(path, value):
             temporary.unlink(missing_ok=True)
 
 
+def setup_state(frappe):
+    from frappe.core.doctype.installed_applications.installed_applications import has_company, has_non_admin_user
+
+    installed = frappe.get_all(
+        "Installed Application", filters={"app_name": ("in", ("frappe", "erpnext"))},
+        fields=["app_name", "is_setup_complete", "has_setup_wizard"],
+    )
+    require({row.app_name for row in installed} == {"frappe", "erpnext"} and len(installed) == 2
+            and all(row.has_setup_wizard == 1 and row.is_setup_complete in (0, 1) for row in installed),
+            "unexpected core setup wizard records")
+    # The V1-17D lifecycle creates Company and User records after its initial
+    # migration. Frappe reconciles these derived flags on the next migration.
+    require(has_company() and has_non_admin_user(), "the UAT site setup facts are incomplete")
+    flags = {row.app_name: int(row.is_setup_complete) for row in installed}
+    stored = frappe.db.get_single_value(*SETUP_FLAG)
+    require(stored in (0, 1) and bool(stored) == all(flags.values()),
+            "stored UAT setup flag differs from installed application setup flags")
+    modified, = frappe.db.sql("SELECT value FROM tabSingles WHERE doctype=%s AND field=%s", SETUP_WRITE)
+    return {"apps": flags, "modified": datetime.fromisoformat(modified[0]).isoformat()}
+
+
+def project_setup_flag(rows, fields):
+    offsets = {name: index for index, (name, _) in enumerate(fields)}
+    projected = []
+    for row in rows:
+        key = row[offsets["doctype"]], row[offsets["field"]]
+        if key == SETUP_FLAG:
+            row = list(row)
+            require(row[offsets["value"]] in ("0", "1"), "unexpected framework setup completion representation")
+            row[offsets["value"]] = "1"
+        elif key == SETUP_WRITE:
+            row = list(row)
+            datetime.fromisoformat(row[offsets["value"]])
+            row[offsets["value"]] = "framework-managed"
+        projected.append(row)
+    return projected
+
+
 def inventory(frappe, generation, projection):
     site.verify_evidence(frappe, generation)
     result = site.facts(frappe, generation)
@@ -146,6 +186,7 @@ def inventory(frappe, generation, projection):
         if table == "tabSingles":
             rows = frappe.db.sql(statement + " WHERE doctype LIKE %s OR doctype IN (%s,%s,%s)",
                                  ("HP V1 %", "Stock Settings", "System Settings", "Accounts Settings"))
+            rows = project_setup_flag(rows, fields)
         else:
             rows = frappe.db.sql(statement)
         tables[table] = hash_rows(rows)
@@ -229,7 +270,8 @@ def execute(action, request):
                 "SELECT COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) FROM information_schema.TABLES "
                 "WHERE TABLE_SCHEMA = DATABASE()"
             )[0][0])
-            return {"journal": current, "versions": versions, "metadata": runtime_metadata(), "database_bytes": database_bytes,
+            metadata = dict(runtime_metadata(), setup=setup_state(frappe))
+            return {"journal": current, "versions": versions, "metadata": metadata, "database_bytes": database_bytes,
                     "facts": inventory(frappe, current["generation"], request["projection"])}
     token = {"schema": 1, "id": request["id"], "generation": request["generation"],
              "source": request["old_site"], "target": request["new_site"],

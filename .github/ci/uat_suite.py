@@ -160,14 +160,22 @@ class UpgradeSuite(Suite):
                            "quantity": "1", "batch": {"mode": "BATCH", "batchNo": f"UAT {uuid4().hex}"}}]}
         return data, self.post("receipt", data)
 
-    def add_attachment(self):
+    def add_catalog_and_attachments(self):
         script = """
 import sys
 sys.path.insert(0, "/opt/hp-v1")
+from demo_initialize import as_account
 from demo_site import session
 from frappe.utils.file_manager import save_file
+from haxpower_v1.catalog.sku import save_brand
+from haxpower_v1.catalog.sku_dto import BrandData
 with session() as frappe:
-    save_file("uat-acceptance.txt", b"isolated migration attachment", "User", "Administrator", is_private=1)
+    with as_account("catalog"):
+        save_brand(BrandData(code="UAT_ACCEPTANCE", display_name="Isolated migration brand"))
+        frappe.db.commit()
+    for visibility in (0, 1):
+        save_file(f"uat-acceptance-{visibility}.txt", f"isolated attachment {visibility}".encode(),
+                  "User", "Administrator", is_private=visibility)
     frappe.db.commit()
 """
         self.project.command((*self.project.compose, "exec", "-T", "bench",
@@ -212,6 +220,31 @@ with session() as frappe:
             self.cli("start", fail=True)
         finally:
             self.project.dc("exec", "-T", "redis-queue", "redis-cli", "DEL", key)
+        return self.verify_rollback(manager, plan["id"])
+
+    def hold_database_session(self, manager):
+        plan = manager.plan(self.candidate)
+        script = """
+import sys
+sys.path.insert(0, "/opt/hp-v1")
+from demo_site import session
+with session() as frappe:
+    frappe.db.sql("SELECT CONNECTION_ID()")
+    print("connected", flush=True)
+    sys.stdin.read(1)
+"""
+        command = (*self.project.compose, "exec", "-T", "bench", "/bench/work/frappe-bench/env/bin/python", "-c", script)
+        with subprocess.Popen(command, env=self.project.environment, stdin=subprocess.PIPE,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True) as session:
+            try:
+                require(session.stdout.readline() == "connected\n", "isolated database session did not open")
+                self.refused(lambda: manager.apply(plan["id"], plan["confirm"]), "other live database session")
+                record = manager.store.record(plan["id"])
+                require(record["phase"] == "BLOCKED" and record["snapshot"] is None
+                        and record["intent"] == "fence", "migration did not reject the live database session")
+            finally:
+                session.stdin.close()
+                session.wait(timeout=20)
         return self.verify_rollback(manager, plan["id"])
 
     def terminate_at(self, manager, candidate, phase, *, intent=None):
@@ -339,7 +372,7 @@ with session() as frappe:
             self.cli("backup")
             historical = {path.name: checksum(path / "site.tar") for path in life.backups.iterdir()}
             first = self.request()
-            self.add_attachment()
+            self.add_catalog_and_attachments()
             self.http_checks(original)
             facts = self.facts()
             good, bad = self.make_fixture(), self.make_fixture(faulty=True)
@@ -351,6 +384,7 @@ with session() as frappe:
             with self.unrelated_resources(), patch.object(controller, "admit", self.accept):
                 self.stopped_or_changed(manager)
                 queue_recovery = self.hold_queue(manager)
+                session_recovery = self.hold_database_session(manager)
                 adopted = self.plan_apply(manager, self.candidate)
                 require(adopted["stage"] == "COMPLETED" and self.facts() == facts
                         and self.post("receipt", first[0]) == first[1], "legacy adoption changed business history")
@@ -381,6 +415,7 @@ with session() as frappe:
                 require(self.facts() == accepted and self.post("receipt", second[0]) == second[1],
                         "native patch rollback did not restore business history")
 
+                backup_recovery = self.terminate_at(manager, good, "BACKUP_VERIFIED", intent="switch-source")
                 switched_recovery = self.terminate_at(manager, good, "SOURCE_SWITCHED")
                 transport_recovery = self.transport_loss(manager, good)
                 journal_recovery = self.terminate_at(manager, good, "COMMITTING", intent="publish-workspace-registry")
@@ -406,13 +441,14 @@ with session() as frappe:
                         "historical archives changed")
                 evidence = {"context": self.evidence["context"], "binding": self.evidence["binding"], "old": LEGACY,
                             "candidate": self.candidate, "fixture": good, "fault_fixture": bad,
-                            "T01": "verified", "T02": "verified", "T03": "identity/lock refusal, queue, patch, source switch, connection and journal interruption",
+                            "T01": "verified", "T02": "verified", "T03": "identity/lock refusal, live DB session, queue, patch, backup, source switch, connection and journal interruption",
                             "T04": "continuous transitions and active rollback verified",
                             "backup_bytes": adopted["backup"]["bytes"], "checkpoint_bytes": migrated["checkpoint"]["bytes"],
                             "write_fence_seconds": {name: result["timing"]["write_fence_seconds"]
                                                     for name, result in (("adoption", adopted), ("schema", migrated))},
                             "controller_package_bytes": binary.stat().st_size,
-                            "rollback_seconds": {"queue": queue_recovery, "switched": switched_recovery, "patch": recover_failed,
+                            "rollback_seconds": {"queue": queue_recovery, "session": session_recovery, "backup": backup_recovery,
+                                                 "switched": switched_recovery, "patch": recover_failed,
                                                  "connection": transport_recovery, "journal": journal_recovery, "active": proactive},
                             "elapsed_seconds": round(time.monotonic() - started, 2)}
                 write(self.out / "uat-upgrade.json", evidence)

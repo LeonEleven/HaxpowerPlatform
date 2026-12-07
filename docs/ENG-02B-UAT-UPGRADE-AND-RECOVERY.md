@@ -10,6 +10,8 @@
 
 锁顺序为转换锁、工作区登记锁、宿主 DEMO 操作锁、容器 DEMO 操作锁。首次切换使用旧版可识别的宿主待处理记录和站点停止阶段。旧工具及同一宿主账号仍拥有 Docker 管理权限，转换期间按指定入口操作。Docker 无法访问时保留待处理状态，连接恢复后确认实际服务状态。转换先停止 Web、Socket.IO、Scheduler 和 Worker，检查 Redis 任务与数据库会话。旧版生成一致 SNAPSHOT，再切换精确目标、重新绑定 Bench 和无状态服务的源文件、迁移并比较业务事实。沿用原库、卷、网络、路径、账号和 generation。私有事实、账户校验材料及配置仅保存在本机。
 
+Frappe 的 `Installed Applications.update_versions` 根据现有 Company 和非管理员系统用户重算原生初始化标记，并刷新 `System Settings.modified`。V1-17D 在初次迁移之后加载合成用户和公司。转换单独核查公司、用户、原生 App 初始化标记及其对应单例字段一致，迁移后必须完成初始化标记。比较保留其他配置、原生权限和数据字段的精确值，记录原始标记与时间。数据库定点列由 MariaDB 返回精确十进制表示。 [锁定 Frappe 的初始化标记实现](https://github.com/frappe/frappe/blob/90c8b61afd60ee49f982ca1a9751008e4ae1e24c/frappe/core/doctype/installed_applications/installed_applications.py)
+
 ## 中文日常管理手册
 
 首次安装及转换均须专项批准。先从原路径 fetch 共享 refs，再从已验收管理器提交的独立检出运行安装入口。安装程序重新核对在线证据，校验打包的每个 Git blob。按 SHA 保存的安装包独立于原 DEMO 和任务 worktree。管理器更新时重复该过程并保留已安装版本。
@@ -86,3 +88,7 @@ python3 -I "$uat" recover --transition "$transition_id" --rollback --confirm "$c
 | U15 | 安装、转换及回退手册，测试记录与磁盘、停写、转换、回退及 CI 耗时 | PENDING |
 
 T01 从精确 V1-17D 建立真实旧站后接管。T02 使用隔离候选真实改变 App、DocType 和 Patch。T03 验证故障后持久阻断及完整恢复。T04 验证连续转换、历史备份、当前恢复和主动回退。实际候选绑定的验收结果及脱敏证据随 Draft PR 记录。首次正式在线准入闭环及真实 Local UAT 更新为 **PENDING-DEPLOYMENT**。生产验收、B01–B12、A01–A19、G01–G12 按各自条件执行。
+
+### 首轮隔离诊断（2026-12-07）
+
+运行 47743079193 的旧站接管完成原生迁移，随后在业务事实阶段阻断。运行 47745475186 将差异缩小到单例配置，期初规模与恢复作业通过。运行 47748339214 进一步确认仅 `System Settings.setup_complete` 和 `System Settings.modified` 的值变化，行数及其他事实摘要相同。转换原样阻断，未对真实长期 Local UAT 执行任何该步骤。按锁定 Frappe 源码为这两项登记明确比较规则，结果由最新候选重新实测。 [首轮运行](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/47743079193) · [逐键诊断](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/47748339214)

@@ -84,6 +84,21 @@ class UatContracts(unittest.TestCase):
         self.assertTrue(Controller.preserve_current(state, "b" * 40, True))
         self.assertFalse(Controller.preserve_current(dict(state, displaced={"id": "saved"}), "a" * 40, True))
 
+    def test_framework_setup_derivation_is_bound_to_migration(self):
+        before = {
+            "facts": {"documents": "stable"},
+            "metadata": {"config": "stable", "assets": "stable",
+                         "setup": {"apps": {"frappe": 0, "erpnext": 0}, "modified": "2026-12-07T08:00:00"}},
+        }
+        after = deepcopy(before)
+        after["metadata"]["setup"] = {"apps": {"frappe": 1, "erpnext": 1}, "modified": "2026-12-07T08:00:01"}
+        Controller.compare(before, after, migration=True)
+        with self.assertRaisesRegex(ValueError, "setup completion"):
+            Controller.compare(before, after)
+        after["facts"]["documents"] = "different"
+        with self.assertRaisesRegex(ValueError, "business facts differ"):
+            Controller.compare(before, after, migration=True)
+
     def test_native_dump_integrity_and_archive_paths(self):
         def fixture(path, sql, *, additional=None):
             with tarfile.open(path, "w") as archive:
@@ -138,7 +153,7 @@ class UatContracts(unittest.TestCase):
         record = manager.store.new(**plan, binding=controller.digest(plan), previous=None)
         facts = {"files": {}, "columns": {}, "demo": {}}
         initial = {"journal": {"phase": "READY"}, "metadata": {"config": "one", "assets": "assets",
-                                                              "config_without_backup_key": "one"},
+                                                              "config_without_backup_key": "one", "setup": {"apps": {"frappe": 1, "erpnext": 1}, "modified": "2026-12-07T00:00:00"}},
                    "database_bytes": 1, "facts": facts}
         inspection_count = 0
 
