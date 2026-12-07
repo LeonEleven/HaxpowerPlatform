@@ -216,6 +216,7 @@ class Controller:
                 self.store.step(record, "VALIDATING", intent="compare-business-facts")
                 projection = backed_up["facts"]["columns"]
                 migrated = runtime.guest("inspect", record, target, projection=projection)
+                self.store.step(record, "VALIDATING", intent="compare-business-facts", observed=migrated["facts"])
                 self.compare(backed_up, migrated)
                 target_state = dict(state, schema=1, source=target["host"],
                                     baseline_source=state.get("baseline_source", state["source"]),
@@ -242,7 +243,24 @@ class Controller:
 
     @staticmethod
     def compare(before, after, *, backup=False):
-        ws.require(before["facts"] == after["facts"], "UAT business facts differ")
+        left, right = before["facts"], after["facts"]
+        if left != right:
+            tables = {}
+            old_tables, new_tables = left.get("tables", {}), right.get("tables", {})
+            for name in sorted(set(old_tables) | set(new_tables)):
+                old, new = old_tables.get(name, {}), new_tables.get(name, {})
+                if old == new:
+                    continue
+                old_columns, new_columns = old.get("columns", {}), new.get("columns", {})
+                tables[name] = {"old_rows": old.get("rows"), "new_rows": new.get("rows"), "columns": [
+                    column for column in sorted(set(old_columns) | set(new_columns))
+                    if old_columns.get(column) != new_columns.get(column)
+                ]}
+            local_sections = [key for key in sorted(set(left) | set(right)) if left.get(key) != right.get(key)]
+            # Expose only schema identifiers and record counts in operator output.
+            raise ValueError("UAT business facts differ " + json.dumps(
+                {"sections": local_sections, "tables": tables}, sort_keys=True, ensure_ascii=True,
+            ))
         old, new = before["metadata"], after["metadata"]
         key = "config_without_backup_key" if backup else "config"
         ws.require(old[key] == new[key] and old["assets"] == new["assets"],

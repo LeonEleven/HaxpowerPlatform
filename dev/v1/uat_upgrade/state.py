@@ -16,7 +16,7 @@ PHASES = {
 FIELDS = {
     "schema", "id", "phase", "intent", "completed", "source", "target", "binding",
     "environment", "evidence", "restore", "snapshot", "checkpoint", "previous",
-    "failure", "active_since", "confirmation", "original", "displaced", "timing",
+    "failure", "active_since", "confirmation", "original", "displaced", "timing", "observed",
 }
 
 

@@ -149,6 +149,12 @@ def inventory(frappe, generation, projection):
         else:
             rows = frappe.db.sql(statement)
         tables[table] = hash_rows(rows)
+        # The column digests support private diagnosis. They do not replace the
+        # row digest, which detects changes in associations between columns.
+        tables[table]["columns"] = {
+            name: hash_rows([(row[index],) for row in rows])["sha256"]
+            for index, (name, _) in enumerate(fields)
+        }
     files = {}
     for path in site.tree_entries(site.ROOT):
         if path.is_file():
