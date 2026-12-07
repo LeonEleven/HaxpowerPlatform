@@ -504,7 +504,7 @@ def main():
                                            "integration", "integration-regression", "opening-scale", "smoke", "ci-clean",
                                            "demo", "preview-target"))
     parser.add_argument("demo_action", nargs="?", choices=("config", "preflight", "status", "init", "start", "stop",
-                                                           "restart", "backup", "reset", "restore", "rebuild",
+                                                           "restart", "backup", "reset", "restore", "restore-checkpoint", "rebuild",
                                                            "facts", "post", "recover-opening", "recover-rebuild"))
     parser.add_argument("--confirm")
     parser.add_argument("--backup-id")
@@ -513,7 +513,7 @@ def main():
     args = parser.parse_args()
     if (args.action == "demo") != (args.demo_action is not None):
         parser.error("a DEMO action is required only for the demo command")
-    if ((args.confirm is not None and args.demo_action not in {"reset", "restore", "rebuild", "recover-rebuild"})
+    if ((args.confirm is not None and args.demo_action not in {"reset", "restore", "restore-checkpoint", "rebuild", "recover-rebuild"})
             or (args.backup_id is not None) != (args.demo_action == "restore")
             or (args.transition_id is not None) != (args.demo_action == "recover-rebuild")):
         parser.error("invalid DEMO confirmation or backup options")

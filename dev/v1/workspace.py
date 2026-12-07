@@ -226,6 +226,9 @@ def host_source():
 
 
 def pinned(data):
+    pending = DEMO / "dev/v1/.runtime" / PROJECT / "rebuild-pending.json"
+    require(not present(pending) or private_json(pending).get("action") != "uat-upgrade",
+            "UAT version transition pending")
     require(identify(DEMO) == data["demo"]["sha"], "original DEMO Git SHA differs")
     git_state = worktrees().get(str(DEMO), {})
     require("detached" in git_state and git_state.get("HEAD") == data["demo"]["sha"],

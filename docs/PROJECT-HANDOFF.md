@@ -2,11 +2,13 @@
 
 ## 当前状态
 
+**2026-12-07（Asia/Shanghai）ENG-02B 工程授权。** 项目负责人批准 E02B-01 至 E02B-10 和 WP01–WP09，正式实施基线为 `a63caf6d452429fbe8e686d7ade7ceb2d9318b7b`，任务分支 `codex/eng-02b-uat-upgrade`。App 为 0.23.0。首次真实 Local UAT 转换在合并、main 后置完整 CI 和架构审查后另行批准。 [升级与恢复](ENG-02B-UAT-UPGRADE-AND-RECOVERY.md)
+
 **2026-12-07（Asia/Shanghai）ENG-02A 最终验收。** 工程实施及最终架构审查已经完成，E02-01 至 E02-10 继续有效，W01–W14 全部通过。W12 由负责人使用原普通合成账号在浏览器确认登录身份、仓库及库存查询。PR #45 于 2026-12-03 10:29:39（UTC+8）由负责人手动 Squash Merge，正式工程基线为 `ba0318f69fa12cac15ec27c74c8c12021d840399`，App 为 0.23.0。PR CI `47008256975` 与 main 后置 CI `47020140280` 均为 attempt 1、L3，六个作业各自通过，`v1-required-gate` 与 `v1-baseline-result` 均成功。 [合并 PR #45](https://github.com/LeonEleven/HaxpowerPlatform/pull/45) · [PR CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/47008256975) · [main 后置 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/47020140280) · [最终工程归档](PROJECT-HANDOFF-HISTORY.md#eng-02a-最终工程验收与收尾)
 
-**正式管理器和原 Local UAT。** 正式管理器 `workspace 1` 从上述 main 提交核验安装，原验收版保留。私有登记与 Git worktree 一致。原 DEMO 是唯一长期 Local UAT，仍在原路径以 detached HEAD 固定于 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`，已验收版本为 App 0.23.0、Frappe/ERPNext 16.55.0。本次只读核对通过宿主指纹、generation 和 BASELINE 完整性。当前 WSL 缺少 Local UAT 要求的 Unix Docker socket，运行态、站点指纹和资源核查受阻。原 W01–W14 历史验收照常保留。 [本机证据与限制](PROJECT-HANDOFF-HISTORY.md#eng-02a-最终工程验收与收尾)
+**正式管理器和原 Local UAT。** 正式管理器 `workspace 1` 从上述 main 提交核验安装，原验收版保留。私有登记与 Git worktree 一致。原 DEMO 是唯一长期 Local UAT，仍在原路径以 detached HEAD 固定于 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`，已验收版本为 App 0.23.0、Frappe/ERPNext 16.55.0。本次只读核对通过宿主指纹、generation 和 BASELINE 完整性。负责人于 2026-12-07 恢复 Docker 与 WSL 连接并完成 READY、八服务与原账号查询复验。 [本机证据与限制](PROJECT-HANDOFF-HISTORY.md#eng-02a-最终工程验收与收尾)
 
-**文档收尾与退休。** 收尾分支 `codex/eng-02a-final` 通过独立 Draft PR 交付。负责人手动合并文档 PR 并核验其 main 后置 CI 后，在独立 WSL 终端确认 Docker 检查可用，再按正式管理器执行安全退休。原 `eng-02a` 和收尾 `eng-02a-final` worktree 均保留。 [收尾文档 PR](https://github.com/LeonEleven/HaxpowerPlatform/pulls?q=is%3Apr+head%3Acodex%2Feng-02a-final)
+**文档收尾与退休。** 负责人已手动合并 PR #46，main 后置 CI 47732793869 attempt 1 为 L1，`v1-baseline-result` 成功。两个 ENG-02A worktree 已使用正式管理器退休。 [收尾文档 PR](https://github.com/LeonEleven/HaxpowerPlatform/pulls?q=is%3Apr+head%3Acodex%2Feng-02a-final)
 
 **2026-12-02（Asia/Shanghai）第五个架构会话最终交接。** V1-17D R01–R03 全部通过最终架构复审。D01–D19 的验收结果按实际执行环境和对应证据记录。D20 为文档及实际运行证据归档。项目负责人于 15:57:08（UTC+8）手动合并 PR #43。main 为 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`，App 为 0.23.0。最终 Head `25e921b861559f6ec6bcc5b572ce87083a50fa14`，实际候选 `5ad141a0d82f6743f478e96601a9dc4dabd21e26`。最终 PR CI `46824305619` attempt 1 整体成功，main 后置 CI `46836932011` attempt 1 的三个完整作业及 `v1-baseline-result` 全部成功。 [PR #43](https://github.com/LeonEleven/HaxpowerPlatform/pull/43) · [PR CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46824305619) · [main 后置 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/46836932011) · [逐项验收证据](V1-17D-PERSISTENT-DEMO.md#工程验收)
 

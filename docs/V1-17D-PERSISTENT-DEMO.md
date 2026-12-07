@@ -66,7 +66,7 @@ JSON
 
 每份备份使用单独的 ID 和受保护目录，记录项目、检出、站点、库、代次、候选源版本、类型、基线 ID、时间及归档字节数和 SHA-256。归档包含数据库、公开和私有文件、业务证据、站点配置和加密材料。普通备份追加 SNAPSHOT。恢复需目标确认，先停写、协调 Web、Worker、Scheduler 和队列，再保存当前快照。恢复使用原生站点命令、验证归档范围、清理 DEMO 专用缓存和队列，并复核数据库身份、业务事实及权限。基线恢复另做全量独立对账。重建按受支持的站点归档和新建流程执行，并用新代次保存基线。
 
-`BLOCKED` 后查看原始失败输出及 `demo status`。当旧代次的有效基线存在时，可用明确确认的 `reset` 复验并恢复。对结果不明的期初提交，`demo recover-opening` 接收包含 `plan`、`digest`、`group`、`request_id` 的 JSON，使用独立期初恢复能力核验持久结果。兼容检查绑定同一候选版本和演示代次。长期 Local UAT 的受控版本转换由 ENG-02B 规划，通用发布兼容验收归 V1-20。
+`BLOCKED` 后查看原始失败输出及 `demo status`。当旧代次的有效基线存在时，可用明确确认的 `reset` 复验并恢复。对结果不明的期初提交，`demo recover-opening` 接收包含 `plan`、`digest`、`group`、`request_id` 的 JSON，使用独立期初恢复能力核验持久结果。兼容检查绑定同一候选版本和演示代次。长期 Local UAT 的受控版本转换见 [ENG-02B](ENG-02B-UAT-UPGRADE-AND-RECOVERY.md)，通用发布兼容验收归 V1-20。
 
 ## 工程验收
 
@@ -135,7 +135,7 @@ python3 dev/v1/v1.py demo recover-rebuild \
 python3 dev/v1/v1.py demo start
 ```
 
-恢复入口只接收已登记转换的旧代次 SNAPSHOT。它校验原检出的固定项目、站点、数据库、部署指纹、旧基线、SNAPSHOT 及相关凭据摘要。回退已发布的重建前，先保存当前新代次的独立 SNAPSHOT。恢复从经核对的 DEMO 资源重新建立空站，并使用旧代次的数据库、私有证据和请求协调记录复验原状态。恢复中断时保留转换记录，使用同一条明确确认命令重新建立恢复目标。普通 `restore` 继续使用当前代次约束。跨 App 版本不适用这里的重建回退入口。长期 Local UAT 的版本转换见 [ENG-02B 规划](ENG-02-WORKSPACE-ISOLATION.md#eng-02b-规划交接)。
+恢复入口只接收已登记转换的旧代次 SNAPSHOT。它校验原检出的固定项目、站点、数据库、部署指纹、旧基线、SNAPSHOT 及相关凭据摘要。回退已发布的重建前，先保存当前新代次的独立 SNAPSHOT。恢复从经核对的 DEMO 资源重新建立空站，并使用旧代次的数据库、私有证据和请求协调记录复验原状态。恢复中断时保留转换记录，使用同一条明确确认命令重新建立恢复目标。普通 `restore` 继续使用当前代次约束。跨 App 版本不适用这里的重建回退入口。长期 Local UAT 的版本转换见 [ENG-02B 转换与恢复契约](ENG-02B-UAT-UPGRADE-AND-RECOVERY.md)。
 
 重建验收覆盖明确确认后生成新代次，重跑主数据迁移、冻结、独立签核、原生入账、1,000 桶对账及基线，然后启动、登录并执行业务。一次性 Runner 的测试探针分别在原生删除后和新站安装后、宿主机登记前中断流程，核对运行阻断及旧状态恢复。测试探针位于 CI 目录。 [验收与收据](https://github.com/LeonEleven/HaxpowerPlatform/pull/43/checks)
 

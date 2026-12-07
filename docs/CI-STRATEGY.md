@@ -142,3 +142,7 @@ GitHub 语义参考：[PR 事件与 merge SHA](https://docs.github.com/en/action
 ## V1-17D L3 验收扩展
 
 完整套件继续运行 `isolated-install-and-migrate` 和 `opening-scale-and-restore`，新增并行的 `persistent-demo-lifecycle`。该作业在独占的 GitHub 托管 Runner 上使用固定 DEMO 身份。门禁要求三个重型作业各自的候选和 run/attempt 绑定凭据。L1 继续合法跳过完整套件。DEMO 仅上传脱敏事实摘要和候选凭据。 [DEMO 工程验收](V1-17D-PERSISTENT-DEMO.md#工程验收)
+
+## ENG-02B L3 受控更新验收
+
+版本转换纳入原 persistent-demo-lifecycle，继续以当前事件、实际合并候选、Run ID 和 Attempt 绑定三项完整作业。隔离执行使用固定旧 Git 对象建立一次性站点，测试驱动与正式在线准入入口独立。真实 Local UAT 首次在线准入、转换和复验为 PENDING-DEPLOYMENT。 [验收矩阵及范围](ENG-02B-UAT-UPGRADE-AND-RECOVERY.md)

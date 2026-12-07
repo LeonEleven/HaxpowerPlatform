@@ -1,0 +1,273 @@
+"""Fixed-site UAT actions, executed in the verified Bench container."""
+
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
+import hashlib
+from http.client import HTTPConnection, HTTPException
+import json
+import os
+from pathlib import Path
+import sys
+import signal
+import subprocess
+from time import monotonic, sleep
+
+sys.path.insert(0, "/opt/hp-v1")
+import bench
+import demo_site as site
+from identity import DEMO_PORTS, require
+
+
+NATIVE = {
+    "tabItem", "tabItem Default", "tabItem Barcode", "tabUOM", "tabUOM Conversion Detail",
+    "tabWarehouse", "tabBatch", "tabBin", "tabStock Ledger Entry", "tabStock Entry",
+    "tabStock Entry Detail", "tabSerial and Batch Bundle", "tabSerial and Batch Entry",
+    "tabStock Reconciliation", "tabStock Reconciliation Item", "tabCompany", "tabFiscal Year",
+    "tabUser", "tabHas Role", "tabRole", "tabUser Permission", "tabRole Profile",
+    "tabRole Profile Role", "tabUser Group", "tabUser Group Member", "tabFile", "__Auth",
+}
+# Frappe records authentication activity independently of account authorization.
+ACTIVITY_COLUMNS = {"last_login", "last_active", "last_ip"}
+MARKER = site.JOURNAL.with_name(".haxpower-uat.json")
+
+
+def typed(value):
+    if isinstance(value, Decimal):
+        return ["decimal", format(value, "f")]
+    if isinstance(value, float):
+        return ["float", value.hex()]
+    if isinstance(value, (date, datetime, time)):
+        return [type(value).__name__, value.isoformat()]
+    if isinstance(value, timedelta):
+        return ["timedelta", value.days, value.seconds, value.microseconds]
+    if isinstance(value, bytes):
+        return ["bytes", value.hex()]
+    require(value is None or isinstance(value, (str, int, bool)), "unknown business fact type")
+    return value
+
+
+def canonical(value):
+    return json.dumps(value, sort_keys=True, ensure_ascii=True, allow_nan=False, separators=(",", ":")).encode()
+
+
+def hash_rows(rows):
+    digest = hashlib.sha256()
+    for item in sorted(canonical([typed(value) for value in row]) for row in rows):
+        digest.update(item + b"\n")
+    return {"rows": len(rows), "sha256": digest.hexdigest()}
+
+
+def identifier(name):
+    return "`" + name.replace("`", "``") + "`"
+
+
+def quiescent(frappe):
+    from frappe.database.mariadb.setup_db import get_root_connection
+
+    frappe.flags.root_password = bench.SECRET_MARKERS["@db-root@"].read_text().strip()
+    root = get_root_connection()
+    try:
+        rows = root.sql("SELECT ID, USER, HOST, DB FROM information_schema.PROCESSLIST WHERE ID <> CONNECTION_ID()")
+        session_id = frappe.db.sql("SELECT CONNECTION_ID()")[0][0]
+        require([row[0] for row in rows if row[1] == bench.DATABASE and row[3] == bench.DATABASE] == [session_id],
+                "unexpected DEMO database session identity")
+        require(all(row[0] == session_id or (
+            row[3] is None and (row[1] == "system user" or
+                               row[1] in {"root", "healthcheck"} and row[2] == "localhost")
+        ) for row in rows), "other database sessions are active")
+    finally:
+        root.close()
+        frappe.local.flags.root_connection = None
+        frappe.flags.root_password = None
+
+
+def inventory(frappe, generation, projection):
+    site.verify_evidence(frappe, generation)
+    result = site.facts(frappe, generation)
+    result.pop("versions")
+    columns = {}
+    for table, column in frappe.db.sql(
+        "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS "
+        "WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION"
+    ):
+        if table.startswith("tabHP V1 ") or table in NATIVE:
+            if table != "tabUser" or column not in ACTIVITY_COLUMNS:
+                columns.setdefault(table, []).append(column)
+    require({"tabUser", "tabItem", "tabWarehouse", "tabBin", "tabStock Ledger Entry", "tabFile", "__Auth",
+             "tabHP V1 Product Specification", "tabHP V1 Stock Document"} <= columns.keys(),
+            "required business fact tables are missing")
+    tables = {}
+    for table, fields in columns.items():
+        fields_sql = ", ".join(map(identifier, fields))
+        rows = frappe.db.sql(f"SELECT {fields_sql} FROM {identifier(table)}")
+        tables[table] = hash_rows(rows)
+    files = {}
+    for path in site.tree_entries(site.ROOT):
+        if path.is_file():
+            with path.open("rb") as stream:
+                files[str(path.relative_to(site.ROOT))] = [path.stat().st_size, hashlib.file_digest(stream, "sha256").hexdigest()]
+    if projection is not None:
+        require(all(columns.get(table) == fields for table, fields in projection.items())
+                and all(not tables[table]["rows"] for table in columns.keys() - projection),
+                "schema differs from the admitted business fact projection")
+        tables = {table: tables[table] for table in projection}
+        columns = projection
+    return {"schema": 1, "demo": result, "columns": columns, "tables": tables, "files": files}
+
+
+def runtime_metadata():
+    config = json.loads((site.ROOT / "site_config.json").read_bytes())
+    assets = bench.SITES / "assets"
+    require(assets.is_dir() and assets.resolve() == assets, "unexpected Bench asset directory")
+    manifest = {}
+    for path in sorted(assets.rglob("*")):
+        key = str(path.relative_to(assets))
+        if path.is_symlink():
+            require(path.exists(), "broken Bench asset link")
+            manifest[key] = ["link", os.readlink(path)]
+        elif path.is_file():
+            with path.open("rb") as stream:
+                manifest[key] = ["file", hashlib.file_digest(stream, "sha256").hexdigest()]
+    return {
+        "config": hashlib.sha256(canonical(config)).hexdigest(),
+        "config_without_backup_key": hashlib.sha256(canonical({
+            key: value for key, value in config.items() if key != "backup_encryption_key"
+        })).hexdigest(),
+        "assets": hashlib.sha256(canonical(manifest)).hexdigest(),
+    }
+
+
+def assert_environment(request):
+    require(bench.IS_DEMO and (bench.WEB, bench.SOCKET) == DEMO_PORTS
+            and (bench.PROJECT, bench.SITE, bench.DATABASE) == tuple(request["environment"])
+            and bench.SECRET_MARKERS["@site-admin@"].is_file(), "wrong fixed UAT container identity")
+    require(bench.check_targets(), "fixed UAT site is missing")
+    require(isinstance(request["id"], str) and len(request["id"]) == 32
+            and all(ch in "0123456789abcdef" for ch in request["id"]), "invalid transition ID")
+
+
+def execute(action, request):
+    assert_environment(request)
+    current = site.read(site.JOURNAL)
+    require(current["generation"] == request["generation"], "UAT site generation differs")
+    expected = request["site_source"]
+    require(site.source_version() == expected, "UAT mounted source differs")
+    if action == "inspect":
+        require(current["source"] == expected, "UAT site journal source differs")
+        bench.verify_tools()
+        bench.check_bench()
+        with site.session() as frappe:
+            versions = site.version_check(frappe)
+            require(versions["haxpower_v1"] == request["app"], "wrong installed UAT App version")
+            if request["check_sessions"]:
+                quiescent(frappe)
+            return {"journal": current, "versions": versions, "metadata": runtime_metadata(),
+                    "facts": inventory(frappe, current["generation"], request["projection"])}
+    token = {"schema": 1, "id": request["id"], "generation": request["generation"],
+             "source": request["old_site"], "target": request["new_site"]}
+    if action == "fence":
+        require(current["phase"] in {"READY", "BACKING_UP", "BLOCKED", "RESTORING"}
+                and current["source"] in {token["source"], token["target"]}, "wrong UAT site phase")
+        if MARKER.exists() or MARKER.is_symlink():
+            require(site.read(MARKER) == token, "another UAT transition is pending in Bench")
+        else:
+            site.write(MARKER, token)
+        site.write(site.JOURNAL, dict(current, previous=current["phase"], phase="BACKING_UP"))
+        return {}
+    require(site.read(MARKER) == token, "UAT site transition binding differs")
+    require(current["phase"] in {"BACKING_UP", "BLOCKED", "RESTORING", "READY"}, "unexpected UAT recovery phase")
+    if action in {"migrate", "rollback-source"}:
+        with site.session() as frappe:
+            quiescent(frappe)
+        restore = action == "rollback-source"
+        require(current["phase"] != "READY" or restore, "migration requires a fenced site")
+        site.write(site.JOURNAL, dict(current, source=expected, previous="BLOCKED",
+                                     phase="RESTORING" if restore else "BLOCKED"))
+        bench.verify_tools()
+        for name in ("frappe", "erpnext"):
+            bench.check_upstream(name)
+        bench.deploy_app()
+        bench.check_bench()
+        if not restore:
+            bench.site_command("migrate", "--skip-search-index", capture=True)
+            with site.session() as frappe:
+                site.version_check(frappe)
+                site.verify_evidence(frappe, current["generation"])
+            site.write(site.JOURNAL, dict(site.read(site.JOURNAL), phase="BACKING_UP"))
+        return {}
+    if action == "publish":
+        replacement = request["journal"]
+        require(replacement["source"] == expected and replacement["generation"] == current["generation"]
+                and replacement["phase"] == "READY", "invalid UAT publication state")
+        site.validate_ready(current["generation"]) if current["phase"] == "READY" else check_ready(current)
+        site.write(site.JOURNAL, replacement)
+        return {}
+    if action == "smoke":
+        require(current["phase"] == "READY", "internal smoke requires validated site identities")
+        smoke()
+        return {}
+    if action == "clear":
+        require(current["phase"] == "READY" and current["source"] == expected, "cannot clear site transition")
+        MARKER.unlink()
+        fd = os.open(MARKER.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        return {}
+    raise ValueError("unknown UAT site action")
+
+
+def smoke():
+    def request(port, host, path):
+        client = HTTPConnection("127.0.0.1", int(port), timeout=3)
+        try:
+            client.request("GET", path, headers={"Host": host, "Origin": f"http://{bench.SITE}:{bench.WEB}"})
+            response = client.getresponse()
+            return response.status, response.read(2048)
+        finally:
+            client.close()
+
+    processes = []
+    try:
+        for service in ("web", "socketio"):
+            processes.append(subprocess.Popen(["python", "/opt/hp-v1/bench.py", service], cwd=bench.BENCH,
+                                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                              start_new_session=True))
+        deadline = monotonic() + 90
+        while monotonic() < deadline and all(process.poll() is None for process in processes):
+            try:
+                web = request(bench.WEB, bench.SITE, "/api/method/ping")
+                socket = request(bench.SOCKET, bench.SITE, "/socket.io/?EIO=4&transport=polling")
+                if web[0] == 200 and b"pong" in web[1] and socket[0] == 200 and socket[1].startswith(b"0{"):
+                    require(request(bench.WEB, "unregistered-v1.localhost", "/api/method/ping")[0] == 404,
+                            "internal UAT accepted unknown Host")
+                    return
+            except (OSError, HTTPException):
+                pass
+            sleep(1)
+        raise ValueError("internal UAT Web or Socket.IO failed")
+    finally:
+        for process in processes:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait()
+
+
+def check_ready(current):
+    bench.check_bench()
+    with site.session() as frappe:
+        site.version_check(frappe)
+        site.verify_evidence(frappe, current["generation"])
+
+
+if __name__ == "__main__":
+    try:
+        with site.guard():
+            print(json.dumps(execute(sys.argv[1], json.load(sys.stdin)), sort_keys=True), flush=True)
+    except Exception as error:
+        # Never forward SQL, tool output, configuration or account facts to a log.
+        print(f"UAT site {sys.argv[1]} blocked ({type(error).__name__})", file=sys.stderr)
+        sys.exit(1)

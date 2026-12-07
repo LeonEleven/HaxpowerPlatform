@@ -101,6 +101,11 @@ jobs:
       - name: Remove only acceptance resources created on this hosted runner
         if: always()
         run: exec python3 .github/ci/demo_suite.py cleanup
+      - name: Exercise real UAT upgrades and rollbacks on a fresh disposable site
+        run: exec python3 .github/ci/uat_suite.py test
+      - name: Remove only the isolated upgrade site's resources
+        if: always()
+        run: exec python3 .github/ci/uat_suite.py cleanup
       - name: Upload credential-free DEMO evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
