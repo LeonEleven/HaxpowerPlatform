@@ -383,8 +383,7 @@ class Controller:
                     self.store.step(record, "ROLLING_BACK", intent="restore-database-files-and-config")
                     runtime.guest("rollback-source", record, source)
                     runtime.clear_redis()
-                    with archive.open("rb") as incoming:
-                        runtime.site("restore", incoming=incoming)
+                    runtime.guest("restore", record, source, archive=archive)
                 restored = runtime.guest("inspect", record, source)
                 if record["original"]["facts"] is not None:
                     expected = {"facts": record["original"]["facts"], "metadata": record["original"]["metadata"]}

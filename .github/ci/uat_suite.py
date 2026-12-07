@@ -261,16 +261,16 @@ with session() as frappe:
 
     def interrupt_restore(self, manager, identity):
         plan = manager.recover_plan(identity)
-        site = Runtime.site
+        guest = Runtime.guest
 
-        def after_restore(runtime, action, **kwargs):
-            result = site(runtime, action, **kwargs)
+        def after_restore(runtime, action, *args, **kwargs):
+            result = guest(runtime, action, *args, **kwargs)
             if action == "restore":
                 os._exit(83)
             return result
 
         def child():
-            with patch.object(Runtime, "site", after_restore):
+            with patch.object(Runtime, "guest", after_restore):
                 manager.recover(identity, plan["confirm"], save_current=False)
 
         task = multiprocessing.get_context("fork").Process(target=child)
@@ -298,6 +298,37 @@ with session() as frappe:
         require(json.loads(self.project.command(command, capture=True)) == [True, True, 1],
                 "isolated DocType schema or native patch execution differs")
 
+    @contextmanager
+    def unrelated_resources(self):
+        prefix = f"hp-uat-witness-{uuid4().hex}"
+        label = "org.haxpower.v1.uat-witness"
+        names = [("network", prefix + "-net"), ("volume", prefix + "-vol"), ("container", prefix + "-redis")]
+        options = ("--label", f"{label}={prefix}", "--label", f"com.docker.compose.project={prefix}")
+        created = []
+
+        def inspect(kind, name):
+            item, = json.loads(self.project.run(kind, "inspect", name, capture=True))
+            labels = item["Config"]["Labels"] if kind == "container" else item["Labels"]
+            require(labels.get(label) == prefix, "foreign isolated witness")
+            return item
+
+        try:
+            for kind, name in names:
+                if kind == "container":
+                    self.project.run("create", "--name", name, *options, "--network", names[0][1],
+                                     "--mount", f"type=volume,src={names[1][1]},dst=/data",
+                                     self.project.lock["images"]["redis"], capture=True)
+                else:
+                    self.project.run(kind, "create", *options, name, capture=True)
+                created.append((kind, name))
+            before = [inspect(*item) for item in created]
+            yield
+            require(before == [inspect(*item) for item in created], "another Compose project changed during conversion")
+        finally:
+            for kind, name in reversed(created):
+                inspect(kind, name)
+                self.project.run(kind, "rm", name, capture=True)
+
     def test(self):
         with self.isolated():
             original = self.initialize()
@@ -317,7 +348,7 @@ with session() as frappe:
             self.command(sys.executable, "-I", str(binary), "--version")
             self.command(sys.executable, "-I", str(binary), "plan", "--target", self.candidate, expected=1)
             manager = controller.Controller(start=True)
-            with patch.object(controller, "admit", self.accept):
+            with self.unrelated_resources(), patch.object(controller, "admit", self.accept):
                 self.stopped_or_changed(manager)
                 queue_recovery = self.hold_queue(manager)
                 adopted = self.plan_apply(manager, self.candidate)
@@ -325,6 +356,11 @@ with session() as frappe:
                         and self.post("receipt", first[0]) == first[1], "legacy adoption changed business history")
                 state = read(life.journal)
                 self.http_checks(state)
+                write(self.out / "uat-upgrade-progress.json", {
+                    "context": self.evidence["context"], "binding": self.evidence["binding"],
+                    "T01": "verified", "backup_bytes": adopted["backup"]["bytes"],
+                    "checkpoint_bytes": adopted["checkpoint"]["bytes"], "timing": adopted["timing"],
+                })
                 self.cli("reset", "--confirm", self.project.site, fail=True)
                 self.cli("restore-checkpoint", "--confirm", self.project.site)
                 require(self.facts() == facts, "target checkpoint restore differs")

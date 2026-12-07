@@ -64,7 +64,7 @@ class Runtime(Lifecycle):
             incoming=incoming, output=output, capture=capture, text=False,
         )
 
-    def guest(self, action, record, candidate, **options):
+    def guest(self, action, record, candidate, *, archive=None, **options):
         code = pkgutil.get_data(__package__, "guest.py").decode()
         command = (*self.project.compose, "exec", "-T", "bench",
                    "/bench/work/frappe-bench/env/bin/python", "-c", code, action)
@@ -78,6 +78,10 @@ class Runtime(Lifecycle):
             "projection": None, "check_sessions": True, **options,
         }
         try:
+            if archive is not None:
+                ws.require(action == "restore", "only native recovery accepts an archive")
+                with archive.open("rb") as incoming:
+                    return decode(self.project.command((*command, json.dumps(request)), capture=True, incoming=incoming))
             return decode(self.project.command(command, capture=True, data=json.dumps(request)))
         except ValueError:
             raise ValueError(f"fixed UAT site refused {action}") from None

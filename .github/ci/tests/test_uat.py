@@ -1,5 +1,6 @@
 """Offline safety tests for production admission and durable coordinator state."""
 
+from contextlib import nullcontext
 from copy import deepcopy
 import gzip
 from io import BytesIO
@@ -9,6 +10,8 @@ import sys
 import tarfile
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
+from uuid import uuid4
 
 CI = Path(__file__).resolve().parents[1]
 ROOT = CI.parents[1]
@@ -17,6 +20,7 @@ sys.path[:0] = [str(CI), str(ROOT / "dev/v1")]
 import workspace
 from uat_upgrade import admission
 from uat_upgrade.contract import LEGACY, fingerprints
+from uat_upgrade import controller
 from uat_upgrade.controller import Controller
 from uat_upgrade.runtime import verify_archive
 from uat_upgrade.state import Store
@@ -105,6 +109,87 @@ class UatContracts(unittest.TestCase):
                 fixture(path, content, additional=name)
                 with self.assertRaises(ValueError):
                     verify_archive(path)
+
+    def test_transition_failures_keep_the_fence_and_never_auto_restore(self):
+        cases = (
+            ("freeze", "fence"),
+            ("backup", "pre-upgrade-snapshot"),
+            ("deploy", "deploy-app-and-migrate"),
+            ("facts", "compare-business-facts"),
+            ("checkpoint", "checkpoint"),
+            ("site-journal", "publish-site-journal"),
+            ("registry", "publish-workspace-registry"),
+            ("smoke", "internal-runtime-smoke"),
+        )
+        for fault, intent in cases:
+            with self.subTest(fault=fault), TemporaryDirectory() as directory:
+                self.check_blocked_transition(Path(directory), fault, intent)
+
+    def check_blocked_transition(self, directory, fault, intent):
+        manager = object.__new__(Controller)
+        manager.store = Store(directory / "uat", create=True)
+        life = Mock()
+        life.pending, life.journal = directory / "pending.json", directory / "demo.json"
+        source, target = {"sha": "a" * 40, "host": "c" * 64}, {"sha": "b" * 40, "host": "d" * 64, "site": "e" * 64}
+        original = {"baseline": "e" * 32, "source": source["host"]}
+        environment = {"baseline_bytes": 1}
+        proof = {"risk": "L3"}
+        plan = dict(source=source, target=target, environment=environment, evidence=proof)
+        record = manager.store.new(**plan, binding=controller.digest(plan), previous=None)
+        facts = {"files": {}, "columns": {}, "demo": {}}
+        initial = {"journal": {"phase": "READY"}, "metadata": {"config": "one", "assets": "assets",
+                                                              "config_without_backup_key": "one"},
+                   "database_bytes": 1, "facts": facts}
+        inspection_count = 0
+
+        def failure(*_args, **_options):
+            raise ValueError("isolated stage fault")
+
+        def guest(action, *_args, **_options):
+            nonlocal inspection_count
+            if action == "migrate" and fault == "deploy":
+                failure()
+            if action == "inspect":
+                inspection_count += 1
+                if fault == "facts" and inspection_count == 2:
+                    return dict(initial, facts=dict(facts, unexpected=1))
+                return initial
+            return {}
+
+        def publication(_runtime, _registry, current, *_args, **_options):
+            stage = {"site-journal": "publish-site-journal", "registry": "publish-workspace-registry",
+                     "smoke": "internal-runtime-smoke"}[fault]
+            manager.store.step(current, "COMMITTING", intent=stage)
+            failure()
+
+        life.guest.side_effect = guest
+        life.archive.return_value = {"id": uuid4().hex, "sha256": "f" * 64, "bytes": 1}
+        if fault == "backup":
+            life.archive.side_effect = failure
+        if fault == "checkpoint":
+            life.make_backup.side_effect = failure
+
+        with patch.multiple(manager, locked=lambda: nullcontext((life, directory / "registry.json")),
+                            inspect=lambda *_: (original, environment), pin_objects=lambda *_: None,
+                            freeze=(lambda *_: failure()) if fault == "freeze" else lambda *_: initial,
+                            guard_persistence=lambda *_: None, publish=publication), patch.multiple(
+                                controller, version=lambda _root, sha: source if sha == source["sha"] else target,
+                                compatible=lambda *_: None, admit=lambda *_: proof, account_hash=lambda *_: "hash",
+                                switch=lambda *_: None, metadata=lambda _: {"id": "f" * 32},
+                            ):
+            with self.assertRaises(ValueError):
+                manager.apply(record["id"], manager.confirmation(record, "apply"))
+        blocked = manager.store.record(record["id"])
+        self.assertEqual(blocked["phase"], "BLOCKED")
+        self.assertEqual(blocked["intent"], intent)
+        self.assertEqual(manager.store.pointer()["pending"], record["id"])
+        self.assertEqual(workspace.private_json(life.pending)["action"], "uat-upgrade")
+        life.stop_runtime.assert_called_once()
+        life.site.assert_not_called()
+        self.assertNotIn("ROLLED_BACK", blocked["completed"])
+        if fault in {"freeze", "backup"}:
+            self.assertNotIn("SOURCE_SWITCHED", blocked["completed"])
+            life.prepare_source_mounts.assert_not_called()
 
     def test_source_checkout_cli_has_no_test_admission_flag(self):
         result = subprocess.run([sys.executable, str(ROOT / "dev/v1/uat.py"), "plan", "--target", "a" * 40,

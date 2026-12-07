@@ -10,7 +10,9 @@ import os
 from pathlib import Path
 import sys
 import signal
+import shutil
 import subprocess
+from tempfile import NamedTemporaryFile, TemporaryDirectory
 from time import monotonic, sleep
 
 sys.path.insert(0, "/opt/hp-v1")
@@ -64,15 +66,17 @@ def identifier(name):
     return "`" + name.replace("`", "``") + "`"
 
 
-def quiescent(frappe):
+def quiescent(frappe, *, attached=True):
     from frappe.database.mariadb.setup_db import get_root_connection
 
+    frappe.flags.root_login = "root"
     frappe.flags.root_password = bench.SECRET_MARKERS["@db-root@"].read_text().strip()
     root = get_root_connection()
     try:
         rows = root.sql("SELECT ID, USER, HOST, DB FROM information_schema.PROCESSLIST WHERE ID <> CONNECTION_ID()")
-        session_id = frappe.db.sql("SELECT CONNECTION_ID()")[0][0]
-        require([row[0] for row in rows if row[1] == bench.DATABASE and row[3] == bench.DATABASE] == [session_id],
+        session_id = frappe.db.sql("SELECT CONNECTION_ID()")[0][0] if attached else None
+        expected = [session_id] if attached else []
+        require([row[0] for row in rows if row[1] == bench.DATABASE and row[3] == bench.DATABASE] == expected,
                 "unexpected DEMO database session identity")
         require(all(row[0] == session_id or (
             row[3] is None and (row[1] == "system user" or
@@ -84,24 +88,60 @@ def quiescent(frappe):
         frappe.flags.root_password = None
 
 
+def disconnected_quiescence():
+    # A previously interrupted native restore can leave the target database
+    # absent. The independent root session still verifies there are no writers.
+    import frappe
+
+    os.chdir(bench.SITES)
+    frappe.init(site=bench.SITE, sites_path=str(bench.SITES))
+    try:
+        quiescent(frappe, attached=False)
+    finally:
+        frappe.destroy()
+
+
+def write_state(path, value):
+    require(path.resolve() == path and path.parent.is_dir(), "unsafe fixed UAT journal path")
+    with NamedTemporaryFile(dir=path.parent, prefix=".uat-state-", mode="wb", delete=False) as handle:
+        temporary = Path(handle.name)
+        try:
+            handle.write(canonical(value) + b"\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+            temporary.replace(path)
+            fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+        finally:
+            temporary.unlink(missing_ok=True)
+
+
 def inventory(frappe, generation, projection):
     site.verify_evidence(frappe, generation)
     result = site.facts(frappe, generation)
     result.pop("versions")
     columns = {}
-    for table, column in frappe.db.sql(
-        "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS "
+    for table, column, data_type in frappe.db.sql(
+        "SELECT TABLE_NAME, COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS "
         "WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION"
     ):
         if table.startswith("tabHP V1 ") or table in NATIVE:
             if table != "tabUser" or column not in ACTIVITY_COLUMNS:
-                columns.setdefault(table, []).append(column)
+                columns.setdefault(table, []).append([column, data_type])
     require({"tabUser", "tabItem", "tabWarehouse", "tabBin", "tabStock Ledger Entry", "tabFile", "__Auth",
              "tabHP V1 Product Specification", "tabHP V1 Stock Document"} <= columns.keys(),
             "required business fact tables are missing")
     tables = {}
     for table, fields in columns.items():
-        fields_sql = ", ".join(map(identifier, fields))
+        # The locked Frappe MariaDB driver converts NEWDECIMAL to float.
+        # Fetch its decimal representation directly from MariaDB instead.
+        fields_sql = ", ".join(
+            f"CAST({identifier(name)} AS CHAR)" if data_type in {"decimal", "numeric"} else identifier(name)
+            for name, data_type in fields
+        )
         statement = f"SELECT {fields_sql} FROM {identifier(table)}"
         if table == "tabSingles":
             rows = frappe.db.sql(statement + " WHERE doctype LIKE %s OR doctype IN (%s,%s,%s)",
@@ -187,8 +227,8 @@ def execute(action, request):
         if MARKER.exists() or MARKER.is_symlink():
             require(site.read(MARKER) == token, "another UAT transition is pending in Bench")
         else:
-            site.write(MARKER, token)
-        site.write(site.JOURNAL, dict(current, previous=current["phase"], phase="BACKING_UP"))
+            write_state(MARKER, token)
+        write_state(site.JOURNAL, dict(current, previous=current["phase"], phase="BACKING_UP"))
         return {}
     require(site.read(MARKER) == token, "UAT site transition binding differs")
     require(current["phase"] in {"BACKING_UP", "BLOCKED", "RESTORING", "READY"}, "unexpected UAT recovery phase")
@@ -197,18 +237,21 @@ def execute(action, request):
         require(current["source"] == token["source"] and current["phase"] == "BACKING_UP"
                 and snapshot and snapshot["bytes"] > 0, "no verified recovery point for UAT migration")
         require(not PERMIT.exists() and not PERMIT.is_symlink(), "a UAT migration is already authorized")
-        site.write(PERMIT, {"token": token, "snapshot": snapshot})
+        write_state(PERMIT, {"token": token, "snapshot": snapshot})
         return {}
     if action in {"migrate", "rollback-source"}:
-        with site.session() as frappe:
-            quiescent(frappe)
         restore = action == "rollback-source"
+        if restore:
+            disconnected_quiescence()
+        else:
+            with site.session() as frappe:
+                quiescent(frappe)
         if not restore:
             require(current["phase"] == "BACKING_UP" and current["source"] == token["source"]
                     and expected == token["target"] and request["snapshot"]
                     and site.read(PERMIT) == {"token": token, "snapshot": request["snapshot"]},
                     "migration requires a fenced site and a verified recovery point")
-        site.write(site.JOURNAL, dict(current, source=expected, previous="BLOCKED",
+        write_state(site.JOURNAL, dict(current, source=expected, previous="BLOCKED",
                                      phase="RESTORING" if restore else "BLOCKED"))
         bench.verify_tools()
         for name in ("frappe", "erpnext"):
@@ -220,14 +263,19 @@ def execute(action, request):
             with site.session() as frappe:
                 site.version_check(frappe)
                 site.verify_evidence(frappe, current["generation"])
-            site.write(site.JOURNAL, dict(site.read(site.JOURNAL), phase="BACKING_UP"))
+            write_state(site.JOURNAL, dict(site.read(site.JOURNAL), phase="BACKING_UP"))
+        return {}
+    if action == "restore":
+        require(current["source"] == token["source"] == expected and current["phase"] == "RESTORING"
+                and request["snapshot"], "rollback requires the fixed old App and verified archive")
+        restore_site(current)
         return {}
     if action == "publish":
         replacement = request["journal"]
         require(replacement["source"] == expected and replacement["generation"] == current["generation"]
                 and replacement["phase"] == "READY", "invalid UAT publication state")
         site.validate_ready(current["generation"]) if current["phase"] == "READY" else check_ready(current)
-        site.write(site.JOURNAL, replacement)
+        write_state(site.JOURNAL, replacement)
         return {}
     if action == "smoke":
         require(current["phase"] == "READY", "internal smoke requires validated site identities")
@@ -246,6 +294,38 @@ def execute(action, request):
             os.close(fd)
         return {}
     raise ValueError("unknown UAT site action")
+
+
+def restore_site(current):
+    with TemporaryDirectory(prefix="uat-restore-", dir=bench.BENCH.parent) as work:
+        folder = Path(work)
+        site.extract(folder)
+        saved_facts = site.read(folder / "facts.json")
+        require(saved_facts["versions"] == site.package_versions(), "UAT recovery backup App version differs")
+        config_path = site.ROOT / "site_config.json"
+        current_config = json.loads(config_path.read_bytes())
+        saved_config = site.read(folder / "site-config.json")
+        require(all(saved_config.get(key) == current_config.get(key) for key in (
+            "db_name", "db_type", "db_host", "db_user", "db_port", "db_password",
+        )) and set(saved_config) <= {
+            "db_name", "db_type", "db_user", "db_host", "db_port", "db_password",
+            "encryption_key", "backup_encryption_key", "hp_v1_sku_settings",
+            "hp_v1_opening_site_config_approvers", "disable_scheduler", "mute_emails",
+            "developer_mode", "maintenance_mode", "pause_scheduler", "installed_apps",
+        }, "invalid UAT recovery site configuration")
+        list(site.tree_entries(site.ROOT, allow_missing=True))
+        disconnected_quiescence()
+        write_state(config_path, saved_config)
+        require(bench.check_targets(), "invalid fixed site configuration during restore")
+        bench.site_command("restore", str(folder / "site.sql.gz"), "--db-root-password", "@db-root@", capture=True)
+        for name in site.TREE:
+            directory = site.ROOT / name
+            if directory.exists():
+                shutil.rmtree(directory)
+            shutil.copytree(folder / name, directory)
+        with site.session() as frappe:
+            require(site.facts(frappe, current["generation"]) == saved_facts,
+                    "UAT native restore did not recover the saved business facts")
 
 
 def smoke():
@@ -296,7 +376,8 @@ def check_ready(current):
 if __name__ == "__main__":
     try:
         with site.guard():
-            print(json.dumps(execute(sys.argv[1], json.load(sys.stdin)), sort_keys=True), flush=True)
+            request = json.loads(sys.argv[2]) if sys.argv[1] == "restore" else json.load(sys.stdin)
+            print(json.dumps(execute(sys.argv[1], request), sort_keys=True), flush=True)
     except Exception as error:
         # Never forward SQL, tool output, configuration or account facts to a log.
         print(f"UAT site {sys.argv[1]} blocked ({type(error).__name__})", file=sys.stderr)
