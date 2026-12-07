@@ -504,3 +504,23 @@ D01–D19 按验收表逐项记录，以一次性本机环境、云端运行和�
 2026-12-03（Asia/Shanghai），负责人批准 E02-01 至 E02-10 和 ENG-02A 实施。开发基线为合并 PR #44 的 `5142985467588afc344285643690e938c50c4659`。原 checkout 在既有 PR #43 合并提交 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e` 固定为 detached HEAD。已取得真实宿主及站点兼容性、服务、资源归属、备份及 facts 对照。工作区管理器登记原部署和 ENG-02A worktree，普通任务通过独立 worktree 开展，临时 Docker 环境按需创建。 [批准决定](ARCHITECTURE-DECISION-RECORD.md#eng-02-本地-uat-与任务工作区) · [验收与日常操作](ENG-02-WORKSPACE-ISOLATION.md)
 
 下一步为 ENG-02A L3 Draft PR 架构审查及负责人的手动合并。ENG-02B 需独立设计和授权，长期 Local UAT 继续运行其已核实部署。V1-18 仍待独立授权。 [Draft PR #45](https://github.com/LeonEleven/HaxpowerPlatform/pull/45)
+
+## ENG-02A 最终工程验收与收尾
+
+2026-12-07（Asia/Shanghai）复核。ENG-02A 已完成工程实施与最终架构审查，E02-01 至 E02-10 继续有效，W01–W14 均完成验收。负责人亲自在原 Local UAT 浏览器使用 `demo-all@example.invalid`，确认登录身份、仓库及库存查询正常，补齐 W12 人工证据。Codex 的 HTTP 复验见原工程记录。Frappe Desk 的权限提示仍为已知历史现象。 [批准决定](ARCHITECTURE-DECISION-RECORD.md#eng-02-本地-uat-与任务工作区) · [原本机验收](ENG-02-WORKSPACE-ISOLATION.md#eng-02a-本机验收)
+
+| 证据 | 复核结果 |
+| --- | --- |
+| PR #45 与最终 Head | `bfc9ebffe8dc895fae728280a1cde3fa1eac8627`。负责人于 2026-12-03 10:29:39（UTC+8）手动 Squash Merge。 [PR #45](https://github.com/LeonEleven/HaxpowerPlatform/pull/45) |
+| PR 候选与 Git Tree | 实际验收候选 `4680bb383f200c8d869506fe53ab78139b438e38`；合并前最后报告候选 `5a492bccc6c72d71316a0cee1309d8283df6548f`。复核两者父提交完全一致，Tree 均为 `f69804d71609001ebd578b97cc59bb34eb087f19`。 |
+| PR CI | `47008256975` attempt 1，L3。六个作业均通过，最终 `v1-required-gate` 成功。分类制品、门禁和三个完整工程凭据均绑定实际验收候选。 [CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/47008256975) |
+| 合并后 main | `ba0318f69fa12cac15ec27c74c8c12021d840399` 的 Tree 与已验收 Tree 一致。 |
+| main 后置 CI | `47020140280` attempt 1，`push`、L3，2026-12-03 10:29:43 至 11:44:16（UTC+8）。六个作业均成功，最终 `v1-baseline-result` 成功。候选均绑定该 main 提交及摘要 `a5a7fdb160574dee41955befd753313dd29657dff1269d796c817b6c1222aaa7`。 [CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/47020140280) |
+
+**正式管理器。** 由经后置 CI 验证的 main 提取 `dev/v1/workspace.py`，正式入口为 `~/.local/state/haxpower-platform/workspace-ba0318f69fa12cac15ec27c74c8c12021d840399.py`。Git blob `c984d8e46ad6f5f284d1e1c7518ebec934694ab9` 与 PR Head 源码、原验收脚本及实际安装文件均一致。两个脚本归当前用户所有，权限均为 `0700`，原验收入口保留。隔离模式验证 `--version`（`workspace 1`）、`status`、`list` 及两个任务的 `check`。私有状态目录 `0700`，登记与锁 `0600`。原部署路径、SHA、source、owner 和 common Git directory 核对一致，原登记沿用，新收尾任务登记由正式管理器建立。
+
+**Local UAT 宿主复核。** 原目录 `/home/h-goal/projects/HaxpowerPlatform` 仍是唯一长期 Local UAT，detached HEAD 为 `c0e9fe5d67542d2d00d16fc99001f0418e800b1e`。核实宿主指纹 `04940cde7810606800b462d1504c87e54a80df48b3359eba61bd6d6eddf3c7ec`、journal 的 `READY` 阶段和无待处理转换、generation `1ac3453daa0d43a1ad83d61eac78b159`。BASELINE `c8b8865ef88a4e8c8b247c8df4c27bff` 为 8,683,520 字节，SHA-256 为 `d225fc4d6acbf0afeefaadb670a8cab19e46a5dc31b9445adf0bd68d883980e3`，manifest 和归档成员验证通过。App 0.23.0、Frappe/ERPNext 16.55.0、站点指纹 `5c7e1067e231a68ad230c291c640755fc2003652928b9af3e2f194f0b799404e` 及 Docker 资源归属为原实机验收记录。此次 Docker 默认 context 指向 Windows named pipe，WSL 的 `/var/run/docker.sock` 缺失，原有只读 `demo status` 无法完成。运行态、站点指纹、实时 facts 和资源归属留待受支持的 Docker context 可用后复核。本次未改变原源码、业务数据、凭据或备份，未新增常驻 DEV Preview。
+
+**退休准备。** 正式管理器的宿主文件检查通过。原 worktree 无 tracked 改动、未跟踪或忽略的待保留文件及未完成的 Git 操作，精确 Head 已有 GitHub Squash Merge 证据。Docker 归属及跨路径挂载检查在默认 context 校验处阻断。历史证据保留在原验收文档和 CI 制品，本次宿主与退休检查摘要、官方分类及门禁制品另存当前用户私有证据目录。原 `eng-02a` 和收尾 `eng-02a-final` 均尚未退休。待收尾 Draft PR 由负责人合并并核实 main 后置 CI，关闭原工作区会话，再从独立 WSL 终端使用正式管理器退休，并保留本地及远端分支。收尾 worktree 同样在其 PR 合并、CI 验证及证据保存后退休。 [收尾文档 PR](https://github.com/LeonEleven/HaxpowerPlatform/pulls?q=is%3Apr+head%3Acodex%2Feng-02a-final)
+
+ENG-02B 和 V1-18 未实施，长期 Local UAT 保持原部署。ENG-02B 需独立详细设计及授权，补齐 U01–U15 完整原验收矩阵。B01–B12 及生产放行状态不变。
