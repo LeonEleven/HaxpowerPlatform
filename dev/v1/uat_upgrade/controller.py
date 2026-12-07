@@ -17,7 +17,7 @@ from demo import BASE, RUNTIME
 from .admission import admit
 from .contract import compatible, version
 from .runtime import Runtime, remove_pending
-from .state import Store, fsync_directory, identifier
+from .state import Store, identifier
 
 
 def now():
@@ -41,6 +41,8 @@ def clean_checkout():
     ws.require("detached" in state and state.get("HEAD") == sha, "UAT checkout is not detached")
     ws.require(not ws.output(ws.DEMO, "status", "--porcelain=v1", "--untracked-files=all"),
                "UAT checkout contains local changes")
+    tracked = ws.output(ws.DEMO, "ls-files", "-v", "-z").rstrip("\0").split("\0")
+    ws.require(all(entry.startswith("H ") for entry in tracked), "UAT index has hidden or unmerged paths")
     for path in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "sequencer"):
         git_path = ws.output(ws.DEMO, "rev-parse", "--path-format=absolute", "--git-path", path)
         ws.require(not ws.present(Path(git_path)), "incomplete Git operation in UAT checkout")
@@ -81,9 +83,10 @@ class Controller:
         pointer = self.store.pointer()
         identity = pointer["pending"] or pointer["latest"]
         record = self.store.record(identity) if identity else None
-        with ws.locked(read_only=True) as registry:
-            deployed = ws.registry(registry)["demo"]
-            head = ws.identify(ws.DEMO)
+        # Writers atomically replace both files. A pending record explains
+        # the expected transient differences without waiting for the writer.
+        deployed = ws.registry(ws.STATE / "workspaces.json")["demo"]
+        head = ws.identify(ws.DEMO)
         return {"registered": deployed["sha"], "actual": head, "transition": self.summary(record),
                 "status": "BLOCKED" if pointer["pending"] else ("REGISTERED" if head == deployed["sha"] else "MISMATCH")}
 
@@ -94,7 +97,8 @@ class Controller:
         return {"id": record["id"], "stage": record["phase"], "intent": record["intent"],
                 "source": record["source"]["sha"], "target": record["target"]["sha"],
                 "backup": record["snapshot"], "checkpoint": record["checkpoint"], "failure": record["failure"],
-                "site": record["environment"]["owner"]["site"], "restore": record["restore"]}
+                "site": record["environment"]["owner"]["site"], "restore": record["restore"],
+                "timing": record["timing"]}
 
     def inspect(self, runtime, registry):
         data = ws.registry(registry)
@@ -107,17 +111,10 @@ class Controller:
         runtime.project.config()
         running = runtime.running()
         ws.require(running in (set(), set(BASE), set(BASE) | set(RUNTIME)), "partial UAT service state")
-        containers, persisted = runtime.resources()
-        ws.require(len(persisted) == 6, "incomplete UAT persistent resources")
-        volume_ids = {}
-        for name in sorted(persisted):
-            kind = "volume" if name.endswith(("-data",)) else "network"
-            item, = json.loads(runtime.project.run(kind, "inspect", name, capture=True))
-            volume_ids[name] = item["Id"] if kind == "network" else [item["Mountpoint"], item["CreatedAt"]]
         return state, {
             "registered": data["demo"], "owner": state["owner"], "generation": state["generation"],
             "baseline": state["baseline"], "baseline_sha256": runtime_digest(baseline),
-            "baseline_bytes": baseline.stat().st_size, "resources": volume_ids, "running": sorted(running),
+            "baseline_bytes": baseline.stat().st_size, "resources": runtime.resource_ids(), "running": sorted(running),
         }
 
     def plan(self, target_sha):
@@ -196,25 +193,30 @@ class Controller:
                 ws.require(before["journal"]["phase"] == "READY", "site was not READY before conversion")
                 original.update(site=before["journal"], facts=before["facts"], metadata=before["metadata"])
                 self.store.step(record, "QUIESCING", intent="pre-upgrade-snapshot", original=original)
-                runtime.clearance(max(environment["baseline_bytes"] * 8, 128 * 1024 * 1024))
+                runtime.clearance(storage_needed(environment, before))
                 ws.save(runtime.journal, dict(state, phase="BACKING_UP"))
                 runtime.guest("fence", record, source)
-                snapshot = runtime.normal_snapshot(dict(state, phase="BACKING_UP"), uuid4().hex)
+                snapshot = runtime.archive(dict(state, phase="BACKING_UP"), uuid4().hex, kind="SNAPSHOT")
                 backed_up = runtime.guest("inspect", record, source)
                 self.compare(before, backed_up, backup=True)
+                runtime.validate_snapshot_contents(snapshot["id"], backed_up)
                 self.store.step(record, "BACKUP_VERIFIED", snapshot=snapshot)
+                runtime.verify_archive(state, snapshot, kind="SNAPSHOT")
+                runtime.guest("authorize", record, source)
+                self.guard_persistence(runtime, record)
                 self.store.step(record, "BACKUP_VERIFIED", intent="switch-source")
                 switch(runtime, target, source, target)
                 self.store.step(record, "SOURCE_SWITCHED")
                 self.store.step(record, "MIGRATING", intent="deploy-app-and-migrate")
                 runtime.prepare_source_mounts()
+                self.guard_persistence(runtime, record)
                 runtime.guest("migrate", record, target)
                 runtime.verify_empty_queue()
                 self.store.step(record, "VALIDATING", intent="compare-business-facts")
                 projection = backed_up["facts"]["columns"]
                 migrated = runtime.guest("inspect", record, target, projection=projection)
                 self.compare(backed_up, migrated)
-                target_state = dict(state, source=target["host"],
+                target_state = dict(state, schema=1, source=target["host"],
                                     baseline_source=state.get("baseline_source", state["source"]),
                                     checkpoint=uuid4().hex, phase="BACKING_UP")
                 links = {"id": identity, "source": source["sha"], "target": target["sha"],
@@ -226,12 +228,12 @@ class Controller:
                     runtime.make_backup(target_state, target_state["checkpoint"], "VERSION_CHECKPOINT", conversion=links)
                 checkpoint = metadata(runtime.check_backup(target_state, target_state["checkpoint"], kind="VERSION_CHECKPOINT"))
                 runtime.check_recovery_basis(target_state)
-                self.compare(migrated, runtime.guest("inspect", record, target, projection=projection), backup=True)
+                checkpoint_facts = runtime.guest("inspect", record, target, projection=projection)
+                self.compare(migrated, checkpoint_facts, backup=True)
+                runtime.validate_snapshot_contents(checkpoint["id"], checkpoint_facts)
                 self.store.step(record, "COMMITTING", checkpoint=checkpoint)
                 self.publish(runtime, registry, record, target, target_state,
-                             dict(migrated["journal"], phase="READY"), rolled_back=False)
-                print(json.dumps({"elapsed_seconds": round(time.monotonic() - started, 2),
-                                  "backup_bytes": snapshot["bytes"], "checkpoint_bytes": checkpoint["bytes"]}))
+                             dict(migrated["journal"], phase="READY", schema=1), rolled_back=False, started=started)
             except BaseException as error:
                 self.block(runtime, record, error)
                 raise
@@ -245,7 +247,17 @@ class Controller:
         ws.require(old[key] == new[key] and old["assets"] == new["assets"],
                    "UAT site configuration or deployed assets differ")
 
-    def publish(self, runtime, registry, record, candidate, host, site, *, rolled_back):
+    @staticmethod
+    def guard_persistence(runtime, record):
+        ws.require(runtime.resource_ids() == record["environment"]["resources"],
+                   "UAT persistent volume or network identity changed")
+        original = record["original"]["host"]
+        baseline = runtime.check_recovery_basis(original)
+        ws.require(runtime_digest(baseline) == record["environment"]["baseline_sha256"],
+                   "original UAT BASELINE differs from the verified recovery record")
+
+    def publish(self, runtime, registry, record, candidate, host, site, *, rolled_back, started):
+        self.guard_persistence(runtime, record)
         ws.require(account_hash(runtime, host) == record["original"]["accounts"], "UAT credentials changed")
         ws.require(not set(RUNTIME) & runtime.running(), "UAT runtime appeared before version publication")
         self.store.step(record, "COMMITTING", intent="publish-site-journal")
@@ -265,9 +277,12 @@ class Controller:
         runtime.guest("clear", record, candidate)
         self.store.step(record, "OPENING", intent="restore-service-state")
         self.restore_services(runtime, ready, record["environment"]["running"])
-        self.store.step(record, "ROLLED_BACK" if rolled_back else "COMPLETED", failure=None)
+        timing = dict(record["timing"] or {})
+        timing["rollback_seconds" if rolled_back else "write_fence_seconds"] = round(time.monotonic() - started, 2)
+        self.store.step(record, "ROLLED_BACK" if rolled_back else "COMPLETED", failure=None, timing=timing)
         remove_pending(runtime.pending)
-        self.store.point(pending=None, latest=record["previous"] if rolled_back else record["id"])
+        latest = record["previous"] if rolled_back and "COMPLETED" not in record["completed"] else record["id"]
+        self.store.point(pending=None, latest=latest)
 
     def restore_services(self, runtime, state, previous):
         if set(RUNTIME) <= set(previous):
@@ -291,11 +306,13 @@ class Controller:
     def recover_plan(self, identity):
         record = self.store.record(identity)
         pointer = self.store.pointer()
-        ws.require(pointer["pending"] == identity or pointer["pending"] is None and pointer["latest"] == identity,
-                   "recovery only supports the active or latest successful transition")
+        ws.require(pointer["pending"] == identity or (
+            pointer["pending"] is None and pointer["latest"] == identity and record["phase"] == "COMPLETED"
+        ), "recovery only supports the active or latest successful transition")
+        snapshot = record["snapshot"]
         return dict(self.summary(record), confirm=self.confirmation(record, "rollback"),
                     data_loss="Restores the old snapshot; later transactions are retained only in the displaced snapshot.",
-                    earliest_restore=record["active_since"])
+                    restore_point=snapshot["time"] if snapshot else None)
 
     def recover(self, identity, confirm, *, save_current):
         with self.locked() as (runtime, registry):
@@ -308,7 +325,7 @@ class Controller:
             ws.require(current in {source["sha"], target["sha"]} and runtime.version() ==
                        (source["host"] if current == source["sha"] else target["host"]), "unrelated source in recovery")
             runtime.project.config()
-            runtime.resources()
+            self.guard_persistence(runtime, record)
             proactive = pointer["pending"] is None
             must_save = proactive or "ROLLBACK_SAVING" in record["completed"] and record["displaced"] is None
             ws.require(not must_save or save_current, "confirm backup and loss of later live records with --save-current")
@@ -329,6 +346,7 @@ class Controller:
                 self.store.step(record, "ROLLBACK_SAVING")
                 self.store.point(pending=identity, latest=identity)
             try:
+                started = time.monotonic()
                 self.marker(runtime, record)
                 runtime.quiet_start_base()
                 runtime.freeze()
@@ -337,10 +355,13 @@ class Controller:
                 runtime.prepare_source_mounts()
                 if must_save:
                     state = ws.private_json(runtime.journal)
-                    runtime.guest("inspect", record, target)
+                    before = runtime.guest("inspect", record, target)
                     runtime.guest("fence", record, target)
-                    runtime.clearance(max(record["environment"]["baseline_bytes"] * 8, 128 * 1024 * 1024))
-                    displaced = runtime.normal_snapshot(dict(state, phase="BACKING_UP"), uuid4().hex)
+                    runtime.clearance(storage_needed(record["environment"], before))
+                    displaced = runtime.archive(dict(state, phase="BACKING_UP"), uuid4().hex, kind="SNAPSHOT")
+                    saved = runtime.guest("inspect", record, target)
+                    self.compare(before, saved, backup=True)
+                    runtime.validate_snapshot_contents(displaced["id"], saved)
                     self.store.step(record, "ROLLBACK_SAVING", displaced=displaced)
                 self.store.step(record, "ROLLING_BACK", intent="restore-source")
                 if current == target["sha"]:
@@ -361,11 +382,19 @@ class Controller:
                     self.compare(expected, restored, backup=True)
                 original_site = record["original"]["site"] or dict(restored["journal"], phase="READY")
                 runtime.verify_empty_queue()
-                self.publish(runtime, registry, record, source, state, original_site, rolled_back=True)
+                self.publish(runtime, registry, record, source, state, original_site, rolled_back=True, started=started)
             except BaseException as error:
                 self.block(runtime, record, error)
                 raise
             return self.summary(record)
+
+
+def storage_needed(environment, inspection):
+    # Allow space for both archives, MariaDB restore workspace and the
+    # unpacked site materials. Use current measurements as well as the baseline.
+    files = sum(item[0] for item in inspection["facts"]["files"].values())
+    database = inspection["database_bytes"]
+    return max(environment["baseline_bytes"] * 8, 4 * (database + files), 128 * 1024 * 1024)
 
 
 def runtime_digest(path):
@@ -377,4 +406,6 @@ def metadata(path):
     from .runtime import verify_archive
 
     verify_archive(path)
-    return {"id": path.parent.name, "sha256": runtime_digest(path), "bytes": path.stat().st_size}
+    manifest = ws.private_json(path.parent / "manifest.json")
+    return {"id": path.parent.name, "sha256": runtime_digest(path), "bytes": path.stat().st_size,
+            "time": manifest["time"]}

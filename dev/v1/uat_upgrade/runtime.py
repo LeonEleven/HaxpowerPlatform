@@ -72,6 +72,8 @@ class Runtime(Lifecycle):
             "id": record["id"], "generation": record["environment"]["generation"],
             "environment": [self.project.project, self.project.site, self.project.database],
             "old_site": record["source"]["site"], "new_site": record["target"]["site"],
+            "old_sha": record["source"]["sha"], "new_sha": record["target"]["sha"],
+            "snapshot": record["snapshot"],
             "site_source": candidate["site"], "app": candidate["app"],
             "projection": None, "check_sessions": True, **options,
         }
@@ -109,6 +111,16 @@ class Runtime(Lifecycle):
         self.resources()
         ws.require(not set(RUNTIME) & self.running(), "unexpected UAT runtime admission")
 
+    def resource_ids(self):
+        _, persisted = self.resources()
+        ws.require(len(persisted) == 6, "incomplete UAT persistent resources")
+        identities = {}
+        for name in sorted(persisted):
+            kind = "volume" if name.endswith("-data") else "network"
+            item, = json.loads(self.project.run(kind, "inspect", name, capture=True))
+            identities[name] = item["Id"] if kind == "network" else [item["Mountpoint"], item["CreatedAt"]]
+        return identities
+
     def clearance(self, minimum):
         ws.require(shutil.disk_usage(self.root).free >= minimum, "insufficient free space for UAT backup materials")
         for service, path in (("bench", "/bench"), ("mariadb", "/var/lib/mysql")):
@@ -121,7 +133,8 @@ class Runtime(Lifecycle):
             self.make_backup(state, backup, kind)
         archive = self.check_backup(state, backup, kind=kind)
         verify_archive(archive)
-        return {"id": backup, "sha256": checksum(archive), "bytes": archive.stat().st_size}
+        return {"id": backup, "sha256": checksum(archive), "bytes": archive.stat().st_size,
+                "time": ws.private_json(archive.parent / "manifest.json")["time"]}
 
     def verify_archive(self, state, evidence, *, kind):
         archive = self.check_backup(state, identifier(evidence["id"]), kind=kind)
@@ -130,17 +143,16 @@ class Runtime(Lifecycle):
         verify_archive(archive)
         return archive
 
-    def normal_snapshot(self, state, selected, *, after=None):
-        record = self.archive(state, selected, kind="SNAPSHOT")
-        if after is not None:
-            archive = self.backups / selected / "site.tar"
-            with tarfile.open(archive, "r:") as stream:
-                member = stream.extractfile("site-config.json")
-                config = decode(member.read())
-            digest = hashlib.sha256(json.dumps(config, sort_keys=True, ensure_ascii=True,
-                                               allow_nan=False, separators=(",", ":")).encode()).hexdigest()
-            ws.require(after["metadata"]["config"] == digest, "UAT backup config differs from deployed config")
-        return record
+    def validate_snapshot_contents(self, selected, inspected):
+        archive = self.backups / identifier(selected) / "site.tar"
+        with tarfile.open(archive, "r:") as stream:
+            config = decode(stream.extractfile("site-config.json").read())
+            facts = decode(stream.extractfile("facts.json").read())
+        digest = hashlib.sha256(json.dumps(config, sort_keys=True, ensure_ascii=True,
+                                           allow_nan=False, separators=(",", ":")).encode()).hexdigest()
+        ws.require(inspected["metadata"]["config"] == digest, "UAT backup config differs from deployed config")
+        ws.require(facts == dict(inspected["facts"]["demo"], versions=inspected["versions"]),
+                   "UAT backup facts differ from the fenced site's facts")
 
 
 def verify_archive(path):

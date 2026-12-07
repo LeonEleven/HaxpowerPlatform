@@ -29,6 +29,7 @@ NATIVE = {
 # Frappe records authentication activity independently of account authorization.
 ACTIVITY_COLUMNS = {"last_login", "last_active", "last_ip"}
 MARKER = site.JOURNAL.with_name(".haxpower-uat.json")
+PERMIT = site.JOURNAL.with_name(".haxpower-uat-permit.json")
 
 
 def typed(value):
@@ -149,6 +150,8 @@ def assert_environment(request):
 def execute(action, request):
     assert_environment(request)
     current = site.read(site.JOURNAL)
+    require(type(current.get("schema", 1)) is int and current.get("schema", 1) == 1,
+            "unknown UAT site journal schema")
     require(current["generation"] == request["generation"], "UAT site generation differs")
     expected = request["site_source"]
     require(site.source_version() == expected, "UAT mounted source differs")
@@ -161,10 +164,15 @@ def execute(action, request):
             require(versions["haxpower_v1"] == request["app"], "wrong installed UAT App version")
             if request["check_sessions"]:
                 quiescent(frappe)
-            return {"journal": current, "versions": versions, "metadata": runtime_metadata(),
+            database_bytes = int(frappe.db.sql(
+                "SELECT COALESCE(SUM(DATA_LENGTH + INDEX_LENGTH), 0) FROM information_schema.TABLES "
+                "WHERE TABLE_SCHEMA = DATABASE()"
+            )[0][0])
+            return {"journal": current, "versions": versions, "metadata": runtime_metadata(), "database_bytes": database_bytes,
                     "facts": inventory(frappe, current["generation"], request["projection"])}
     token = {"schema": 1, "id": request["id"], "generation": request["generation"],
-             "source": request["old_site"], "target": request["new_site"]}
+             "source": request["old_site"], "target": request["new_site"],
+             "source_sha": request["old_sha"], "target_sha": request["new_sha"]}
     if action == "fence":
         require(current["phase"] in {"READY", "BACKING_UP", "BLOCKED", "RESTORING"}
                 and current["source"] in {token["source"], token["target"]}, "wrong UAT site phase")
@@ -176,11 +184,22 @@ def execute(action, request):
         return {}
     require(site.read(MARKER) == token, "UAT site transition binding differs")
     require(current["phase"] in {"BACKING_UP", "BLOCKED", "RESTORING", "READY"}, "unexpected UAT recovery phase")
+    if action == "authorize":
+        snapshot = request["snapshot"]
+        require(current["source"] == token["source"] and current["phase"] == "BACKING_UP"
+                and snapshot and snapshot["bytes"] > 0, "no verified recovery point for UAT migration")
+        require(not PERMIT.exists() and not PERMIT.is_symlink(), "a UAT migration is already authorized")
+        site.write(PERMIT, {"token": token, "snapshot": snapshot})
+        return {}
     if action in {"migrate", "rollback-source"}:
         with site.session() as frappe:
             quiescent(frappe)
         restore = action == "rollback-source"
-        require(current["phase"] != "READY" or restore, "migration requires a fenced site")
+        if not restore:
+            require(current["phase"] == "BACKING_UP" and current["source"] == token["source"]
+                    and expected == token["target"] and request["snapshot"]
+                    and site.read(PERMIT) == {"token": token, "snapshot": request["snapshot"]},
+                    "migration requires a fenced site and a verified recovery point")
         site.write(site.JOURNAL, dict(current, source=expected, previous="BLOCKED",
                                      phase="RESTORING" if restore else "BLOCKED"))
         bench.verify_tools()
@@ -208,6 +227,9 @@ def execute(action, request):
         return {}
     if action == "clear":
         require(current["phase"] == "READY" and current["source"] == expected, "cannot clear site transition")
+        if PERMIT.exists() or PERMIT.is_symlink():
+            require(site.read(PERMIT)["token"] == token, "unexpected UAT migration permit")
+            PERMIT.unlink()
         MARKER.unlink()
         fd = os.open(MARKER.parent, os.O_RDONLY | os.O_DIRECTORY)
         try:

@@ -168,6 +168,8 @@ class Lifecycle:
                 "checkout": self.project.owner}
 
     def verify_state(self, state):
+        require(type(state.get("schema", 1)) is int and state.get("schema", 1) == 1,
+                "unknown DEMO journal schema")
         require(state["owner"] == self.owner(), "DEMO state belongs to another checkout")
         require(state["source"] == self.version(), "DEMO VERSION_MISMATCH")
         require(re.fullmatch("[a-f0-9]{32}", state["generation"]), "invalid DEMO generation")
@@ -179,6 +181,8 @@ class Lifecycle:
         protected(folder, directory=True)
         path = folder / "site.tar"
         metadata = read(folder / "manifest.json")
+        require(type(metadata.get("schema", 1)) is int and metadata.get("schema", 1) == 1,
+                "unknown DEMO backup manifest schema")
         require(metadata["id"] == identity and metadata["kind"] == kind and metadata["owner"] == self.owner()
                 and metadata["generation"] == state["generation"] and metadata["source"] == state["source"]
                 and (kind != "BASELINE" or metadata["baseline"] == identity)
@@ -235,7 +239,7 @@ class Lifecycle:
             "members": archive_members(path),
         }
         if conversion is not None:
-            metadata["conversion"] = conversion
+            metadata.update(schema=1, conversion=conversion)
         write(folder / "manifest.json", metadata)
         self.check_backup(state, identity, kind=kind)
         print(json.dumps({"backup": identity, "type": kind, "sha256": checksum(path)}), flush=True)

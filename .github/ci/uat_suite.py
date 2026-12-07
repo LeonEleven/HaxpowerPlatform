@@ -16,7 +16,7 @@ import workspace as ws
 from install_uat import install
 from uat_upgrade import controller
 from uat_upgrade.contract import LEGACY, version
-from uat_upgrade.runtime import Runtime
+from uat_upgrade.runtime import Project, Runtime
 
 
 class UpgradeSuite(Suite):
@@ -184,6 +184,120 @@ with session() as frappe:
         require(result["stage"] == "ROLLED_BACK", "real recovery did not complete")
         return round(time.monotonic() - started, 2)
 
+    def refused(self, action, description):
+        try:
+            action()
+        except (OSError, ValueError):
+            return
+        raise ValueError(f"expected refusal: {description}")
+
+    def stopped_or_changed(self, manager):
+        plan = manager.plan(self.candidate)
+        self.refused(lambda: manager.apply(plan["id"], "wrong"), "wrong plan approval")
+        with manager.locked():
+            self.refused(lambda: manager.apply(plan["id"], plan["confirm"]), "competing operation lock")
+        self.cli("stop")
+        self.refused(lambda: manager.apply(plan["id"], plan["confirm"]), "plan service state changed")
+        require(manager.status()["transition"] is None, "a rejected plan created a pending transition")
+        self.cli("start")
+
+    def hold_queue(self, manager):
+        plan = manager.plan(self.candidate)
+        key = f"rq:deferred:uat-acceptance-{uuid4().hex}"
+        # This member is confined to a test registry and has no runnable job.
+        self.project.dc("exec", "-T", "redis-queue", "redis-cli", "ZADD", key, "1", "fixture")
+        try:
+            self.refused(lambda: manager.apply(plan["id"], plan["confirm"]), "unfinished queue")
+            require(manager.status()["transition"]["stage"] == "BLOCKED", "unfinished queue was not durably fenced")
+            self.cli("start", fail=True)
+        finally:
+            self.project.dc("exec", "-T", "redis-queue", "redis-cli", "DEL", key)
+        return self.verify_rollback(manager, plan["id"])
+
+    def terminate_at(self, manager, candidate, phase, *, intent=None):
+        plan = manager.plan(candidate)
+        step = manager.store.step
+
+        def after_stage(record, actual, **updates):
+            step(record, actual, **updates)
+            if actual == phase and updates.get("intent") == intent:
+                os._exit(82)
+
+        def child():
+            with patch.object(manager.store, "step", after_stage):
+                manager.apply(plan["id"], plan["confirm"])
+
+        task = multiprocessing.get_context("fork").Process(target=child)
+        task.start()
+        task.join(600)
+        if task.is_alive():
+            task.kill()
+            task.join()
+        require(task.exitcode == 82, f"real transition did not terminate in {phase}")
+        self.cli("start", fail=True)
+        return self.verify_rollback(manager, plan["id"])
+
+    def transport_loss(self, manager, candidate):
+        plan = manager.plan(candidate)
+        command = Project.command
+
+        def disconnected(project, args, **options):
+            # Only the fixture process points to an absent local endpoint.
+            # The controller has no transport or fault options.
+            socket = f"unix://{self.clone.parent}/unavailable-docker.sock"
+            return command(project, ("docker", "--host", socket, *args[3:]), **options)
+
+        mount = Runtime.prepare_source_mounts
+
+        def unplug(runtime):
+            with patch.object(Project, "command", disconnected):
+                mount(runtime)
+
+        with patch.object(Runtime, "prepare_source_mounts", unplug):
+            self.refused(lambda: manager.apply(plan["id"], plan["confirm"]), "Docker connection interrupted")
+        require(manager.status()["transition"]["stage"] == "BLOCKED", "connection failure did not keep the durable fence")
+        self.cli("start", fail=True)
+        return self.verify_rollback(manager, plan["id"])
+
+    def interrupt_restore(self, manager, identity):
+        plan = manager.recover_plan(identity)
+        site = Runtime.site
+
+        def after_restore(runtime, action, **kwargs):
+            result = site(runtime, action, **kwargs)
+            if action == "restore":
+                os._exit(83)
+            return result
+
+        def child():
+            with patch.object(Runtime, "site", after_restore):
+                manager.recover(identity, plan["confirm"], save_current=False)
+
+        task = multiprocessing.get_context("fork").Process(target=child)
+        task.start()
+        task.join(600)
+        if task.is_alive():
+            task.kill()
+            task.join()
+        require(task.exitcode == 83, "rollback did not reach real restore interruption")
+        require(manager.status()["status"] == "BLOCKED", "interrupted native rollback was not fenced")
+        self.cli("start", fail=True)
+
+    def verify_fixture(self):
+        script = """
+import json, sys
+sys.path.insert(0, "/opt/hp-v1")
+from demo_site import session
+with session() as frappe:
+    executed = frappe.db.exists("Patch Log", {"patch": "haxpower_v1.patches.uat_isolated_acceptance", "skipped": 0})
+    exists = frappe.db.exists("DocType", "HP V1 UAT Sample")
+    patch_rows = frappe.db.sql("SELECT COUNT(*) FROM uat_test_patch WHERE id = 1")[0][0]
+    print(json.dumps([bool(executed), bool(exists), patch_rows]))
+"""
+        command = (*self.project.compose, "exec", "-T", "bench", "/bench/work/frappe-bench/env/bin/python", "-c", script)
+        require(json.loads(self.project.command(command, capture=True)) == [True, True, 1],
+                "isolated DocType schema or native patch execution differs")
+
     def test(self):
         with self.isolated():
             original = self.initialize()
@@ -204,6 +318,8 @@ with session() as frappe:
             self.command(sys.executable, "-I", str(binary), "plan", "--target", self.candidate, expected=1)
             manager = controller.Controller(start=True)
             with patch.object(controller, "admit", self.accept):
+                self.stopped_or_changed(manager)
+                queue_recovery = self.hold_queue(manager)
                 adopted = self.plan_apply(manager, self.candidate)
                 require(adopted["stage"] == "COMPLETED" and self.facts() == facts
                         and self.post("receipt", first[0]) == first[1], "legacy adoption changed business history")
@@ -224,34 +340,28 @@ with session() as frappe:
                 else:
                     raise ValueError("failing native patch did not block")
                 self.cli("start", fail=True)
+                self.interrupt_restore(manager, failed["id"])
                 recover_failed = self.verify_rollback(manager, failed["id"])
                 require(self.facts() == accepted and self.post("receipt", second[0]) == second[1],
                         "native patch rollback did not restore business history")
 
-                cut = manager.plan(good)
-                save = manager.store.step
-
-                def interrupted(record, phase, **updates):
-                    save(record, phase, **updates)
-                    if phase == "COMMITTING" and updates.get("intent") == "publish-workspace-registry":
-                        os._exit(82)
-
-                def child():
-                    with patch.object(manager.store, "step", interrupted):
-                        manager.apply(cut["id"], cut["confirm"])
-
-                task = multiprocessing.get_context("fork").Process(target=child)
-                task.start()
-                task.join(600)
-                require(task.exitcode == 82, "real journal interruption did not occur")
-                self.cli("start", fail=True)
-                journal_recovery = self.verify_rollback(manager, cut["id"])
-                require(self.facts() == accepted, "journal interruption lost factual state")
+                switched_recovery = self.terminate_at(manager, good, "SOURCE_SWITCHED")
+                transport_recovery = self.transport_loss(manager, good)
+                journal_recovery = self.terminate_at(manager, good, "COMMITTING", intent="publish-workspace-registry")
+                require(self.facts() == accepted, "interruption recovery lost factual state")
 
                 migrated = self.plan_apply(manager, good)
                 require(migrated["stage"] == "COMPLETED" and self.facts()["versions"]["haxpower_v1"] == "0.23.91"
                         and self.post("receipt", second[0]) == second[1], "version or request replay after migration differs")
+                self.verify_fixture()
                 self.http_checks(read(life.journal))
+                before_snapshot = set(life.backups.iterdir())
+                self.cli("backup")
+                current_snapshot, = set(life.backups.iterdir()) - before_snapshot
+                checkpoint_facts = self.facts()
+                self.request()
+                self.cli("restore", "--backup-id", current_snapshot.name, "--confirm", self.project.site)
+                require(self.facts() == checkpoint_facts, "current-version SNAPSHOT recovery lost factual state")
                 self.request()
                 proactive = self.verify_rollback(manager, migrated["id"], active=True)
                 require(self.facts() == accepted and checksum(baseline) == baseline_checksum,
@@ -260,10 +370,14 @@ with session() as frappe:
                         "historical archives changed")
                 evidence = {"context": self.evidence["context"], "binding": self.evidence["binding"], "old": LEGACY,
                             "candidate": self.candidate, "fixture": good, "fault_fixture": bad,
-                            "T01": "verified", "T02": "verified", "T03": "patch and journal failure rollback verified",
+                            "T01": "verified", "T02": "verified", "T03": "identity/lock refusal, queue, patch, source switch, connection and journal interruption",
                             "T04": "continuous transitions and active rollback verified",
                             "backup_bytes": adopted["backup"]["bytes"], "checkpoint_bytes": migrated["checkpoint"]["bytes"],
-                            "rollback_seconds": {"patch": recover_failed, "journal": journal_recovery, "active": proactive},
+                            "write_fence_seconds": {name: result["timing"]["write_fence_seconds"]
+                                                    for name, result in (("adoption", adopted), ("schema", migrated))},
+                            "controller_package_bytes": binary.stat().st_size,
+                            "rollback_seconds": {"queue": queue_recovery, "switched": switched_recovery, "patch": recover_failed,
+                                                 "connection": transport_recovery, "journal": journal_recovery, "active": proactive},
                             "elapsed_seconds": round(time.monotonic() - started, 2)}
                 write(self.out / "uat-upgrade.json", evidence)
 
