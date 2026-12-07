@@ -159,7 +159,7 @@ PR #30 确立 V1-16A/B/C 拆分，保留 V1-17 至 V1-22 编号。A/B/C 工程�
 ### ENG-02 工作区隔离及受控版本更新
 
 - **ENG-02A** 已批准实施和 L3 Draft PR 架构审查。保留原 Local UAT，使用独立任务 worktree 和按需临时开发环境。验收 W01–W14。 [隔离契约](ENG-02-WORKSPACE-ISOLATION.md)
-- **ENG-02B** 单独设计和授权。受控更新限已合并、有匹配工程验证且获本机部署授权的版本。保留 U01–U15 验收。 [规划交接](ENG-02-WORKSPACE-ISOLATION.md#eng-02b-规划交接)
+- **ENG-02B** 已批准工程实施，真实长期 Local UAT 部署另行批准。受控更新限已合并、有匹配工程验证且获本机部署授权的版本。保留 U01–U15 验收。 [转换与恢复契约](ENG-02B-UAT-UPGRADE-AND-RECOVERY.md)
 
 ### V1-18 浏览器登录、主数据和查询
 

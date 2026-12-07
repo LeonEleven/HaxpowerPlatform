@@ -1,0 +1,5 @@
+{
+  "protocol": 1,
+  "migration": "compatible-app",
+  "schemas": {"host": 1, "site": 1, "registry": 1, "manifest": 1, "facts": 1}
+}

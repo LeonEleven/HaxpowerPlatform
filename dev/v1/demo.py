@@ -115,7 +115,7 @@ class Lifecycle:
                 data = "VERSION_MISMATCH"
             elif data == "READY":
                 try:
-                    self.check_backup(state, state["baseline"], kind="BASELINE")
+                    self.check_recovery_basis(state)
                     if resource_names.get("bench", {}).get("status") == "running":
                         self.site("check", payload={"generation": state["generation"]})
                         data = "READY"
@@ -133,7 +133,8 @@ class Lifecycle:
             "loopback": [int(self.project.web), int(self.project.socket)],
             "data": data, "services": resource_names, "resources": sorted(persisted),
             "state_directory_present": state_present,
-            "rebuild_transition": pending["id"] if pending else None,
+            "rebuild_transition": pending["id"] if pending and pending["action"] != "uat-upgrade" else None,
+            "version_transition": pending["id"] if pending and pending["action"] == "uat-upgrade" else None,
         }, sort_keys=True))
 
     @contextmanager
@@ -167,6 +168,8 @@ class Lifecycle:
                 "checkout": self.project.owner}
 
     def verify_state(self, state):
+        require(type(state.get("schema", 1)) is int and state.get("schema", 1) == 1,
+                "unknown DEMO journal schema")
         require(state["owner"] == self.owner(), "DEMO state belongs to another checkout")
         require(state["source"] == self.version(), "DEMO VERSION_MISMATCH")
         require(re.fullmatch("[a-f0-9]{32}", state["generation"]), "invalid DEMO generation")
@@ -178,16 +181,29 @@ class Lifecycle:
         protected(folder, directory=True)
         path = folder / "site.tar"
         metadata = read(folder / "manifest.json")
+        require(type(metadata.get("schema", 1)) is int and metadata.get("schema", 1) == 1,
+                "unknown DEMO backup manifest schema")
         require(metadata["id"] == identity and metadata["kind"] == kind and metadata["owner"] == self.owner()
                 and metadata["generation"] == state["generation"] and metadata["source"] == state["source"]
                 and (kind != "BASELINE" or metadata["baseline"] == identity)
-                and (kind != "SNAPSHOT" or metadata["baseline"] == state["baseline"]),
+                and (kind == "BASELINE" or metadata["baseline"] == state["baseline"]),
                 "DEMO backup source or version differs")
         manifest = metadata["files"]
         require(set(manifest) == {"site.tar"} and manifest["site.tar"]["sha256"] == checksum(path)
                 and manifest["site.tar"]["bytes"] == path.stat().st_size
                 and archive_members(path) == metadata["members"], "DEMO backup integrity check failed")
         return path
+
+    def check_recovery_basis(self, state):
+        legacy = state.get("baseline_source", state["source"])
+        baseline = self.check_backup(dict(state, source=legacy), state["baseline"], kind="BASELINE")
+        if "checkpoint" in state:
+            archive = self.check_backup(state, state["checkpoint"], kind="VERSION_CHECKPOINT")
+            manifest = read(archive.parent / "manifest.json")
+            require(manifest.get("conversion") == state["conversion"], "DEMO checkpoint conversion differs")
+        else:
+            require(legacy == state["source"], "compatible DEMO recovery checkpoint required")
+        return baseline
 
     def phase(self, state, phase):
         next_state = dict(state, phase=phase)
@@ -204,7 +220,7 @@ class Lifecycle:
             pass
         self.project.dc("--profile", "runtime", "stop", *RUNTIME)
 
-    def make_backup(self, state, identity, kind):
+    def make_backup(self, state, identity, kind, *, conversion=None):
         protected(self.backups, directory=True)
         folder = self.backups / identity
         folder.mkdir(mode=0o700, exist_ok=False)
@@ -215,13 +231,16 @@ class Lifecycle:
             output.flush()
             os.fsync(output.fileno())
         require(path.stat().st_size > 0, "empty DEMO backup")
-        write(folder / "manifest.json", {
+        metadata = {
             "id": identity, "kind": kind, "owner": self.owner(), "generation": state["generation"],
             "source": state["source"], "baseline": state["baseline"],
             "time": datetime.now(timezone.utc).isoformat(),
             "files": {"site.tar": {"sha256": checksum(path), "bytes": path.stat().st_size}},
             "members": archive_members(path),
-        })
+        }
+        if conversion is not None:
+            metadata.update(schema=1, conversion=conversion)
+        write(folder / "manifest.json", metadata)
         self.check_backup(state, identity, kind=kind)
         print(json.dumps({"backup": identity, "type": kind, "sha256": checksum(path)}), flush=True)
 
@@ -272,7 +291,7 @@ class Lifecycle:
         self.project.verify_database_services()
 
     def start(self, state):
-        self.check_backup(state, state["baseline"], kind="BASELINE")
+        self.check_recovery_basis(state)
         containers, _ = self.resources()
         self.project.check_ports(containers)
         self.start_base()
@@ -311,13 +330,14 @@ class Lifecycle:
 
     def prepare_rebuild(self, state, snapshot):
         """Persist the recovery contract before allowing the site to be dropped."""
-        baseline = self.check_backup(state, state["baseline"], kind="BASELINE")
+        baseline = self.check_recovery_basis(state)
         archive = self.check_backup(state, snapshot, kind="SNAPSHOT")
         self.transitions.mkdir(mode=0o700, exist_ok=True)
         protected(self.transitions, directory=True)
         record = {
             "id": uuid4().hex, "old": dict(state, phase="READY"),
-            "new": dict(state, phase="INITIALIZING", generation=uuid4().hex, baseline=uuid4().hex),
+            "new": dict(owner=state["owner"], source=state["source"], phase="INITIALIZING",
+                        generation=uuid4().hex, baseline=uuid4().hex),
             "snapshot": snapshot, "snapshot_sha256": checksum(archive), "baseline_sha256": checksum(baseline),
             "accounts_sha256": checksum(self.account_file(state)),
         }
@@ -354,7 +374,7 @@ class Lifecycle:
         require(not pending or pending["id"] == identity, "another DEMO rebuild transition is pending")
         old = record["old"]
         target = self.check_backup(old, record["snapshot"], kind="SNAPSHOT")
-        baseline = self.check_backup(old, old["baseline"], kind="BASELINE")
+        baseline = self.check_recovery_basis(old)
         require(checksum(target) == record["snapshot_sha256"] and checksum(baseline) == record["baseline_sha256"]
                 and checksum(self.account_file(old)) == record["accounts_sha256"],
                 "DEMO rebuild recovery material differs")
@@ -404,14 +424,23 @@ class Lifecycle:
         self.complete_rebuild()
 
     def mutate(self, action, state, backup_id):
+        target = None
+        if action in {"reset", "restore", "restore-checkpoint"}:
+            if action == "reset":
+                require(state.get("baseline_source", state["source"]) == state["source"],
+                        "DEMO BASELINE is incompatible with current source; use the controlled version recovery")
+                backup_id, kind = state["baseline"], "BASELINE"
+            elif action == "restore-checkpoint":
+                require("checkpoint" in state, "current DEMO has no VERSION_CHECKPOINT")
+                self.check_recovery_basis(state)
+                backup_id, kind = state["checkpoint"], "VERSION_CHECKPOINT"
+            else:
+                kind = "SNAPSHOT"
+            target = self.check_backup(state, backup_id, kind=kind)
         prior = self.running()
         self.start_base()
         if state["phase"] == "READY":
             self.site("check", payload={"generation": state["generation"]})
-        target = None
-        if action in {"reset", "restore"}:
-            kind = "BASELINE" if action == "reset" else "SNAPSHOT"
-            target = self.check_backup(state, state["baseline"] if action == "reset" else backup_id, kind=kind)
         phase = "BACKING_UP" if action == "backup" else "RESTORING"
         originally_blocked = state["phase"] != "READY"
         try:
@@ -425,11 +454,11 @@ class Lifecycle:
                 self.clear_redis()
                 self.finish_rebuild(record)
                 return
-            if action in {"reset", "restore"}:
+            if action in {"reset", "restore", "restore-checkpoint"}:
                 self.clear_redis()
-            if action in {"reset", "restore"}:
+            if action in {"reset", "restore", "restore-checkpoint"}:
                 with target.open("rb") as incoming:
-                    self.site(action, incoming=incoming)
+                    self.site("reset" if action == "reset" else "restore", incoming=incoming)
                 self.verify_empty_queue()
             self.phase(state, "READY")
             if set(RUNTIME) <= prior:
@@ -446,13 +475,16 @@ class Lifecycle:
         if action in {"status", "preflight"}:
             self.display(preflight=action == "preflight")
             return
-        if action in {"reset", "restore", "rebuild", "recover-rebuild"}:
+        if action in {"reset", "restore", "restore-checkpoint", "rebuild", "recover-rebuild"}:
             require(confirm == self.project.site, f"explicit confirmation required: --confirm {self.project.site}")
         if action == "init":
             self.initialize()
             return
         with self.operation():
             state = read(self.journal)
+            pending = read(self.pending) if self.pending.exists() or self.pending.is_symlink() else None
+            require(not pending or pending["action"] != "uat-upgrade",
+                    "UAT version transition pending; use the installed UAT controller")
             if action == "stop":
                 self.resources()
                 self.project.dc("--profile", "*", "stop")
@@ -471,7 +503,7 @@ class Lifecycle:
                 self.site("recover-opening")
                 return
             require(state["phase"] == "READY" or (
-                state["phase"] in {"BLOCKED", "RESTORING", "BACKING_UP"} and action in {"reset", "restore"}
+                state["phase"] in {"BLOCKED", "RESTORING", "BACKING_UP"} and action in {"reset", "restore", "restore-checkpoint"}
             ),
                     "DEMO is blocked or an operation was interrupted")
             if action in {"start", "restart"}:
@@ -479,7 +511,7 @@ class Lifecycle:
                     self.resources()
                     self.project.dc("--profile", "runtime", "stop", *RUNTIME)
                 self.start(state)
-            elif action in {"backup", "reset", "restore", "rebuild"}:
+            elif action in {"backup", "reset", "restore", "restore-checkpoint", "rebuild"}:
                 self.mutate(action, state, backup_id)
             elif action in {"facts", "post"}:
                 self.site("check", payload={"generation": state["generation"]})

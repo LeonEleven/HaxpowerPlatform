@@ -524,3 +524,7 @@ D01–D19 按验收表逐项记录，以一次性本机环境、云端运行和�
 **退休准备。** 正式管理器的宿主文件检查通过。原 worktree 无 tracked 改动、未跟踪或忽略的待保留文件及未完成的 Git 操作，精确 Head 已有 GitHub Squash Merge 证据。Docker 归属及跨路径挂载检查在默认 context 校验处阻断。历史证据保留在原验收文档和 CI 制品，本次宿主与退休检查摘要、官方分类及门禁制品另存当前用户私有证据目录。原 `eng-02a` 和收尾 `eng-02a-final` 均尚未退休。待收尾 Draft PR 由负责人合并并核实 main 后置 CI，关闭原工作区会话，再从独立 WSL 终端使用正式管理器退休，并保留本地及远端分支。收尾 worktree 同样在其 PR 合并、CI 验证及证据保存后退休。 [收尾文档 PR](https://github.com/LeonEleven/HaxpowerPlatform/pulls?q=is%3Apr+head%3Acodex%2Feng-02a-final)
 
 ENG-02B 和 V1-18 未实施，长期 Local UAT 保持原部署。ENG-02B 需独立详细设计及授权，补齐 U01–U15 完整原验收矩阵。B01–B12 及生产放行状态不变。
+
+### ENG-02A 负责人最终本机操作（2026-12-07）
+
+负责人恢复 Docker Desktop 和 WSL 连接，默认 Docker endpoint 为 `unix:///var/run/docker.sock`。使用原部署源码的 `demo status` 和 `demo start` 将原 Local UAT 从 READY_UNVERIFIED 恢复到 READY。八个服务正常，Web、Socket.IO、错误 Host 拒绝检查通过，`demo facts` 可用。以原 `demo-all@example.invalid` 登录，核实身份、仓库及库存查询。负责人通过已安装的工作区管理器退休 `eng-02a`（PR #45）和 `eng-02a-final`（PR #46）。退休后登记任务为空，Git 仅列出原长期 Local UAT。随后创建 ENG-02B 独立 worktree 及登记。 [收尾 PR #46](https://github.com/LeonEleven/HaxpowerPlatform/pull/46) · [main 后置 CI](https://github.com/LeonEleven/HaxpowerPlatform/actions/runs/47732793869)

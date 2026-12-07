@@ -96,7 +96,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/hp-v1-demo-evidence"
           python3 .github/ci/classify_changes.py --evidence "$RUNNER_TEMP/hp-v1-demo-evidence/classification.json"
           python3 .github/ci/demo_suite.py preflight
+      - name: Exercise real UAT upgrades and rollbacks on a fresh disposable site
+        run: exec python3 .github/ci/uat_suite.py test
+      - name: Remove only the isolated upgrade site's resources
+        id: upgrade-cleanup
+        if: always()
+        run: exec python3 .github/ci/uat_suite.py cleanup
       - name: Exercise DEMO initialization, CLI retries, backup, restore and rebuild recovery
+        if: ${{ !cancelled() && steps.upgrade-cleanup.outcome == 'success' }}
         run: exec python3 .github/ci/demo_suite.py test
       - name: Remove only acceptance resources created on this hosted runner
         if: always()
