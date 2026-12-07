@@ -155,6 +155,13 @@ def inventory(frappe, generation, projection):
             name: hash_rows([(row[index],) for row in rows])["sha256"]
             for index, (name, _) in enumerate(fields)
         }
+        if table == "tabSingles":
+            offsets = {name: index for index, (name, _) in enumerate(fields)}
+            groups = {}
+            for row in rows:
+                key = f"{row[offsets['doctype']]}.{row[offsets['field']]}"
+                groups.setdefault(key, []).append(row)
+            tables[table]["settings"] = {key: hash_rows(group)["sha256"] for key, group in groups.items()}
     files = {}
     for path in site.tree_entries(site.ROOT):
         if path.is_file():

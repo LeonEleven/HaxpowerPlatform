@@ -256,6 +256,12 @@ class Controller:
                     column for column in sorted(set(old_columns) | set(new_columns))
                     if old_columns.get(column) != new_columns.get(column)
                 ]}
+                if name == "tabSingles":
+                    old_settings, new_settings = old.get("settings", {}), new.get("settings", {})
+                    tables[name]["settings"] = [
+                        key for key in sorted(set(old_settings) | set(new_settings))
+                        if old_settings.get(key) != new_settings.get(key)
+                    ]
             local_sections = [key for key in sorted(set(left) | set(right)) if left.get(key) != right.get(key)]
             # Expose only schema identifiers and record counts in operator output.
             raise ValueError("UAT business facts differ " + json.dumps(
