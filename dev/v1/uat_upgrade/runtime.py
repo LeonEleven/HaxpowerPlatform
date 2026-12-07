@@ -171,12 +171,16 @@ def verify_archive(path):
             seen.add(raw)
             if raw == "site.sql.gz":
                 with gzip.GzipFile(fileobj=archive.extractfile(member)) as sql:
-                    header = sql.readline(4096)
-                    if header.startswith(b"/*M!"):
-                        header = sql.readline(4096)
-                    ws.require(header.startswith(b"--") and header.strip(), "UAT SQL backup is unreadable")
-                    while sql.read(1024 * 1024):
-                        pass
+                    header = sql.read(8192)
+                    ws.require(header.startswith(b"-- ") and b"Partial Backup" not in header,
+                               "UAT SQL backup is unreadable or partial")
+                    auth_table = b"`__Auth`"
+                    contains_auth = auth_table in header
+                    tail = header[-len(auth_table):]
+                    while block := sql.read(1024 * 1024):
+                        contains_auth = contains_auth or auth_table in tail + block
+                        tail = block[-len(auth_table):]
+                    ws.require(contains_auth, "UAT native backup lacks the authentication table")
             elif raw in allowed:
                 with archive.extractfile(member) as stream:
                     ws.require(isinstance(decode(stream.read()), dict), "invalid UAT archive JSON")

@@ -1,9 +1,12 @@
 """Offline safety tests for production admission and durable coordinator state."""
 
 from copy import deepcopy
+import gzip
+from io import BytesIO
 from pathlib import Path
 import subprocess
 import sys
+import tarfile
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -14,6 +17,8 @@ sys.path[:0] = [str(CI), str(ROOT / "dev/v1")]
 import workspace
 from uat_upgrade import admission
 from uat_upgrade.contract import LEGACY, fingerprints
+from uat_upgrade.controller import Controller
+from uat_upgrade.runtime import verify_archive
 from uat_upgrade.state import Store
 
 
@@ -67,6 +72,39 @@ class UatContracts(unittest.TestCase):
             store.active.write_text('{"schema":1,"schema":1,"pending":null,"latest":null}')
             with self.assertRaises(ValueError):
                 store.pointer()
+
+    def test_partially_opened_committed_target_requires_displaced_snapshot(self):
+        state = {"target": {"sha": "a" * 40}, "displaced": None, "completed": ["VERSION_COMMITTED"]}
+        self.assertTrue(Controller.preserve_current(state, "a" * 40, False))
+        self.assertFalse(Controller.preserve_current(state, "b" * 40, False))
+        self.assertTrue(Controller.preserve_current(state, "b" * 40, True))
+        self.assertFalse(Controller.preserve_current(dict(state, displaced={"id": "saved"}), "a" * 40, True))
+
+    def test_native_dump_integrity_and_archive_paths(self):
+        def fixture(path, sql, *, additional=None):
+            with tarfile.open(path, "w") as archive:
+                for name in ("public/files", "private/files", "private/haxpower_v1"):
+                    info = tarfile.TarInfo(name)
+                    info.type = tarfile.DIRTYPE
+                    archive.addfile(info)
+                files = {"facts.json": b"{}", "site-config.json": b"{}", "site.sql.gz": gzip.compress(sql)}
+                if additional:
+                    files[additional] = b"invalid path"
+                for name, data in files.items():
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    archive.addfile(info, BytesIO(data))
+
+        with TemporaryDirectory() as parent:
+            path = Path(parent) / "site.tar"
+            sql = b"-- begin frappe metadata\nCREATE TABLE `__Auth` (name char(20));"
+            fixture(path, sql)
+            verify_archive(path)
+            for content, name in ((sql, "private/files/../../wrong"), (sql, "unexpected"),
+                                  (b"-- Partial Backup\n" + sql, None), (b"-- Missing table\n", None)):
+                fixture(path, content, additional=name)
+                with self.assertRaises(ValueError):
+                    verify_archive(path)
 
     def test_source_checkout_cli_has_no_test_admission_flag(self):
         result = subprocess.run([sys.executable, str(ROOT / "dev/v1/uat.py"), "plan", "--target", "a" * 40,

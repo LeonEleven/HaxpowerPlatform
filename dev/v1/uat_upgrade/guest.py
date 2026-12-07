@@ -4,6 +4,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 import hashlib
 from http.client import HTTPConnection, HTTPException
+from importlib.metadata import version
 import json
 import os
 from pathlib import Path
@@ -23,8 +24,9 @@ NATIVE = {
     "tabWarehouse", "tabBatch", "tabBin", "tabStock Ledger Entry", "tabStock Entry",
     "tabStock Entry Detail", "tabSerial and Batch Bundle", "tabSerial and Batch Entry",
     "tabStock Reconciliation", "tabStock Reconciliation Item", "tabCompany", "tabFiscal Year",
+    "tabGL Entry", "tabPayment Ledger Entry", "tabCustom DocPerm",
     "tabUser", "tabHas Role", "tabRole", "tabUser Permission", "tabRole Profile",
-    "tabRole Profile Role", "tabUser Group", "tabUser Group Member", "tabFile", "__Auth",
+    "tabRole Profile Role", "tabUser Group", "tabUser Group Member", "tabFile", "tabSingles", "__Auth",
 }
 # Frappe records authentication activity independently of account authorization.
 ACTIVITY_COLUMNS = {"last_login", "last_active", "last_ip"}
@@ -100,7 +102,12 @@ def inventory(frappe, generation, projection):
     tables = {}
     for table, fields in columns.items():
         fields_sql = ", ".join(map(identifier, fields))
-        rows = frappe.db.sql(f"SELECT {fields_sql} FROM {identifier(table)}")
+        statement = f"SELECT {fields_sql} FROM {identifier(table)}"
+        if table == "tabSingles":
+            rows = frappe.db.sql(statement + " WHERE doctype LIKE %s OR doctype IN (%s,%s,%s)",
+                                 ("HP V1 %", "Stock Settings", "System Settings", "Accounts Settings"))
+        else:
+            rows = frappe.db.sql(statement)
         tables[table] = hash_rows(rows)
     files = {}
     for path in site.tree_entries(site.ROOT):
@@ -161,7 +168,8 @@ def execute(action, request):
         bench.check_bench()
         with site.session() as frappe:
             versions = site.version_check(frappe)
-            require(versions["haxpower_v1"] == request["app"], "wrong installed UAT App version")
+            require(versions["haxpower_v1"] == version("haxpower_v1") == request["app"],
+                    "wrong installed UAT App version")
             if request["check_sessions"]:
                 quiescent(frappe)
             database_bytes = int(frappe.db.sql(

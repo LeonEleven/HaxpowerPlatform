@@ -79,7 +79,8 @@ def version(root, sha):
     host, site = fingerprints(root, sha)
     source = blob(root, sha, f"{APP}/haxpower_v1/__init__.py").decode()
     match = re.search(r'^__version__ = "([0-9]+\.[0-9]+\.[0-9]+)"$', source, re.M)
-    ws.require(match is not None, "invalid formal App version")
+    ws.require(match is not None and package(root, sha)["project"]["version"] == match[1],
+               "App package metadata and source versions differ")
     return {
         "sha": sha, "tree": ws.output(root, "rev-parse", f"{sha}^{{tree}}"),
         "host": host, "site": site, "app": match[1],

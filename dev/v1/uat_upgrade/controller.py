@@ -98,6 +98,7 @@ class Controller:
                 "source": record["source"]["sha"], "target": record["target"]["sha"],
                 "backup": record["snapshot"], "checkpoint": record["checkpoint"], "failure": record["failure"],
                 "site": record["environment"]["owner"]["site"], "restore": record["restore"],
+                "restore_services": record["environment"]["running"],
                 "timing": record["timing"]}
 
     def inspect(self, runtime, registry):
@@ -275,6 +276,7 @@ class Controller:
         self.store.step(record, "COMMITTING", intent="internal-runtime-smoke")
         runtime.guest("smoke", record, candidate)
         runtime.guest("clear", record, candidate)
+        self.store.step(record, "VERSION_COMMITTED")
         self.store.step(record, "OPENING", intent="restore-service-state")
         self.restore_services(runtime, ready, record["environment"]["running"])
         timing = dict(record["timing"] or {})
@@ -310,9 +312,16 @@ class Controller:
             pointer["pending"] is None and pointer["latest"] == identity and record["phase"] == "COMPLETED"
         ), "recovery only supports the active or latest successful transition")
         snapshot = record["snapshot"]
+        preserve_current = self.preserve_current(record, ws.identify(ws.DEMO), pointer["pending"] is None)
         return dict(self.summary(record), confirm=self.confirmation(record, "rollback"),
                     data_loss="Restores the old snapshot; later transactions are retained only in the displaced snapshot.",
-                    restore_point=snapshot["time"] if snapshot else None)
+                    save_current=preserve_current, restore_point=snapshot["time"] if snapshot else None)
+
+    @staticmethod
+    def preserve_current(record, head, proactive):
+        may_have_opened = head == record["target"]["sha"] and "VERSION_COMMITTED" in record["completed"]
+        saving = "ROLLBACK_SAVING" in record["completed"]
+        return record["displaced"] is None and (proactive or may_have_opened or saving)
 
     def recover(self, identity, confirm, *, save_current):
         with self.locked() as (runtime, registry):
@@ -327,7 +336,7 @@ class Controller:
             runtime.project.config()
             self.guard_persistence(runtime, record)
             proactive = pointer["pending"] is None
-            must_save = proactive or "ROLLBACK_SAVING" in record["completed"] and record["displaced"] is None
+            must_save = self.preserve_current(record, current, proactive)
             ws.require(not must_save or save_current, "confirm backup and loss of later live records with --save-current")
             ws.require(record["original"], "missing pre-conversion state")
             ws.require(source == version(ws.DEMO, source["sha"]) and target == version(ws.DEMO, target["sha"]),
